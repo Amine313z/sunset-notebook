@@ -98,10 +98,10 @@ async def couverture(id_pub, pays, trace=False):
         await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
         await page.goto(f"https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country={pays}&id={id_pub}", wait_until="domcontentloaded", timeout=45000)
         boite = page.locator("[role=dialog]", has_text=str(id_pub)).first
-        await boite.get_by_text(re.compile(r"^(Voir les détails de la publicité|See ad details)$")).first.click(timeout=15000)
+        await boite.get_by_text(re.compile(r"^(Voir les détails de la publicité|See ad details)$")).first.click(timeout=25000)
         details = page.locator("[role=dialog]", has_text=re.compile("Transparence par lieu|transparency by location", re.I)).last
-        await details.get_by_text(re.compile("^(Transparence par lieu|.*transparency by location)$", re.I)).first.click(timeout=15000)
-        await details.get_by_text(re.compile(r"^(Couverture|Reach)$")).first.wait_for(timeout=15000)
+        await details.get_by_text(re.compile("^(Transparence par lieu|.*transparency by location)$", re.I)).first.click(timeout=25000)
+        await details.get_by_text(re.compile(r"^(Couverture|Reach)$")).first.wait_for(timeout=25000)
         txt = await details.inner_text()
         m = re.search(r"(?:Couverture|Reach)\n([\d\s\u00a0\u202f,.]+)\n", txt)
         if trace and not m: print(txt[:1500])
@@ -286,6 +286,9 @@ async def pubs(d):
             async def une(a):
                 async with sem: a["couverture"] = await couverture(a["id"], pays)
             await asyncio.gather(*(une(a) for a in cand))
+            # 2e essai, deux à la fois, pour celles ratées sous la charge (page Meta lente).
+            sem = asyncio.Semaphore(2)
+            await asyncio.gather(*(une(a) for a in cand if a.get("couverture") is None))
         res = {"q": q, "pays": pays, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": concurrents,
                "pubsProduit": sorted(trouvees, key=lambda a: -(a["jours"] or 0))[:60],
                "temps": {"recherche": round(t1 - t0, 1), "concurrents": round(t2 - t1, 1), "total": round(time.time() - t0, 1)}}
