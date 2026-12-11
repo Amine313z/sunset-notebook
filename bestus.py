@@ -47,6 +47,14 @@ def slug_de(lien):
     return m.group(1).lower() if m else None
 
 
+def titre_pub(a):
+    """Titre de la pub ; les pubs catalogue ({{product.name}}) prennent le nom de la fiche produit."""
+    t = a.get("titre") or ""
+    if "{{" in t or not t.strip():
+        t = nom_slug(slug_de(a.get("lien")) or "").title()
+    return t[:120] or None
+
+
 def nom_slug(slug):
     mots = [w for w in re.split(r"[^a-z]+", slug or "") if len(w) > 2 and w not in VIDES]
     return " ".join(mots[:6])
@@ -75,16 +83,17 @@ async def lire_niche(niche, mots, pays="US"):
     bout = {}
     for a in pubs:
         site = moteur.site_de(a)
-        if not site or (a["jours"] or 0) < JOURS_MIN: continue
+        # Vraie boutique en ligne : la pub mène à une fiche produit (/products/), pas à une salle de sport, un formulaire ou WhatsApp.
+        if not site or not slug_de(a.get("lien")) or (a["jours"] or 0) < JOURS_MIN or re.search(r"whatsapp|^lp\.|^go\.|^try\.", site): continue
         b = bout.setdefault(site, {"origine": "https://" + site, "niche": ANNUAIRE[niche], "pays": pays, "page": a["page"], "jours": 0, "nbPubs": 0})
         b["nbPubs"] += 1
         if (a["jours"] or 0) > b["jours"]:
-            b.update({"jours": a["jours"], "page": a["page"] or b["page"], "produit": {"titre": a["titre"], "image": a["image"], "url": a["lien"], "lienMeta": a["lienMeta"]}})
+            b.update({"jours": a["jours"], "page": a["page"] or b["page"], "produit": {"titre": titre_pub(a), "image": a["image"], "url": a["lien"], "lienMeta": a["lienMeta"]}})
     out = []
     for g in groupes.values():
         l = sorted(g.pop("pubs"), key=lambda a: -(a["jours"] or 0))
         a0 = l[0]
-        g.update({"page": a0["page"], "titrePub": a0["titre"], "texte": (a0["texte"] or "")[:300], "image": a0["image"], "video": any(a["video"] for a in l),
+        g.update({"page": a0["page"], "titrePub": titre_pub(a0), "texte": (a0["texte"] or "")[:300], "image": a0["image"], "video": any(a["video"] for a in l),
                   "jours": a0["jours"], "debut": a0["debut"], "nbPubs": len(l), "versions": max(a["versions"] for a in l),
                   "lienMeta": a0["lienMeta"], "nom": nom_slug(g["slug"])})
         # Classement (choix Monark, à valider) : ancienneté de la plus vieille pub, puis nombre de pubs et de versions.
@@ -151,7 +160,7 @@ async def annuaire(liste):
         l.sort(key=lambda a: -(a["jours"] or 0))
         r = {"origine": b["origine"], "niche": b["niche"], "pays": b.get("pays") or "", "page": l[0]["page"] if l else None,
              "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": len(brut)}
-        if l: r["produit"] = {"titre": l[0]["titre"], "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
+        if l: r["produit"] = {"titre": titre_pub(l[0]), "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
         out.append(r)
     await asyncio.gather(*(une(b) for b in liste))
     return out
