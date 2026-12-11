@@ -7,7 +7,23 @@
 import asyncio, re, time
 from urllib.parse import urlparse, quote
 import httpx, numpy as np
-import moteur
+import moteur, torch
+from transformers import AutoModel, AutoImageProcessor
+
+# DINOv2 (Meta, licence Apache 2.0) : fait pour retrouver le MÊME objet sur deux photos (CLIP reconnaît surtout la catégorie).
+DINO, DPROC = None, None
+def empreintes_dino(images):
+    global DINO, DPROC
+    if DINO is None:
+        DINO = AutoModel.from_pretrained("facebook/dinov2-small").eval()
+        DPROC = AutoImageProcessor.from_pretrained("facebook/dinov2-small")
+    out = []
+    with torch.no_grad():
+        for k in range(0, len(images), 32):
+            h = DINO(**DPROC(images=images[k:k + 32], return_tensors="pt")).last_hidden_state
+            v = torch.cat([h[:, 0], h[:, 1:].mean(1)], dim=1)   # jeton global + moyenne des morceaux d'image
+            out.append((v / v.norm(dim=-1, keepdim=True)).numpy())
+    return np.concatenate(out)
 
 ALI = asyncio.Semaphore(1)   # une recherche AliExpress à la fois, pour ne pas surcharger le site
 CACHE = {}
@@ -88,15 +104,19 @@ async def trouver(d):
             vr = moteur.empreintes(refs)
             vi = np.concatenate([moteur.empreintes([im for _, im in ok[k:k + 32]]) for k in range(0, len(ok), 32)])
             sims = (vi @ vr.T).max(axis=1)
-            best = {}
-            for (i, _), s_ in zip(ok, sims): best[i] = max(best.get(i, 0), float(s_))
+            dims = (empreintes_dino([im for _, im in ok]) @ empreintes_dino(refs).T).max(axis=1)
+            best, bestd = {}, {}
+            for (i, _), s_, d_ in zip(ok, sims, dims):
+                best[i] = max(best.get(i, 0), float(s_)); bestd[i] = max(bestd.get(i, 0), float(d_))
             for i, s_ in best.items():
                 x = items[i]
-                x["ressemblance"] = round(s_ * 100)
+                x["clip"], x["dino"] = round(s_ * 100), round(bestd[i] * 100)
+                x["ressemblance"] = x["dino"]
                 x["image"] = "https:" + x["image"] if (x.get("image") or "").startswith("//") else x.get("image")
                 x["lien"] = f"https://www.aliexpress.com/item/{x['id']}.html"
                 x.pop("photos", None)
             res["produits"] = sorted((items[i] for i in best), key=lambda x: -x["ressemblance"])[:8]
+            res["parClip"] = [x["id"] for x in sorted((items[i] for i in best), key=lambda x: -x["clip"])[:3]]
     res["temps"] = round(time.time() - t0, 1)
     CACHE[cle] = (time.time(), res)
     if len(CACHE) > 500: CACHE.pop(next(iter(CACHE)))

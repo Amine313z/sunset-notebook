@@ -7,7 +7,7 @@ async def main():
     for c in cas:
         r = await fournisseur.trouver(c); r["cas"] = c; out.append(r)
         p = r["produits"][:3]
-        print(f"{c['site']:22} {r['temps']:5}s lus {r['lus']:3} bloque {r['bloque']} | top {[x['ressemblance'] for x in p]}", flush=True)
+        print(f"{c['site']:22} {r['temps']:5}s lus {r['lus']:3} bloque {r['bloque']} | dino {[x['dino'] for x in p]} clip {[x['clip'] for x in p]}", flush=True)
     json.dump(out, open("fourn.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     await moteur.CLIENT.aclose()
 asyncio.run(main())
