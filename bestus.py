@@ -33,6 +33,20 @@ NICHES_FR = {
 # Niche du robot -> niche de l'annuaire de Concurrents.
 ANNUAIRE = {"maison": "maison", "cuisine": "cuisine", "animaux": "animaux", "beaute": "beaute-outils", "sport": "sport-fitness", "voiture": "voiture",
             "bebe": "bebe", "gadgets": "gadgets-tech", "bureau": "bureau-gaming", "jardin": "jardin", "sommeil": "maison", "mode": "mode-accessoires"}
+# Mots en plus, lus seulement pour remplacer les boutiques masquées d'une niche (une recherche US + une FR par tour).
+PLUS = {
+    "maison": [("bathroom organizer", "accessoire salle de bain"), ("home decor lamp", "décoration maison"), ("shower head", "pommeau de douche"), ("storage box", "boîte de rangement"), ("night light", "veilleuse"), ("towel", "serviette microfibre")],
+    "cuisine": [("kitchen organizer", "rangement cuisine"), ("knife set", "couteau cuisine"), ("coffee", "accessoire café"), ("food storage", "boîte conservation"), ("blender", "blender portable")],
+    "animaux": [("dog bed", "panier chien"), ("cat litter", "litière chat"), ("dog harness", "harnais chien"), ("pet hair", "poils animaux"), ("cat tree", "arbre à chat")],
+    "beaute-outils": [("skincare device", "appareil soin visage"), ("hair dryer brush", "brosse soufflante"), ("nail kit", "kit ongles"), ("led mask", "masque led"), ("teeth whitening", "blanchiment dents")],
+    "sport-fitness": [("resistance bands", "élastique musculation"), ("massage gun", "pistolet massage"), ("yoga mat", "tapis yoga"), ("knee brace", "genouillère"), ("pilates", "pilates maison")],
+    "voiture": [("car cleaning", "nettoyage voiture"), ("car phone holder", "support téléphone voiture"), ("car organizer", "rangement voiture"), ("dash cam", "caméra voiture")],
+    "bebe": [("baby sleep", "sommeil bébé"), ("baby carrier", "porte bébé"), ("baby bottle", "biberon"), ("toddler toy", "jouet éveil")],
+    "gadgets-tech": [("phone accessories", "accessoire téléphone"), ("wireless charger", "chargeur sans fil"), ("smart gadget", "objet connecté"), ("mini projector", "mini projecteur")],
+    "bureau-gaming": [("ergonomic chair", "chaise ergonomique"), ("desk organizer", "organisateur bureau"), ("gaming setup", "setup gaming"), ("standing desk", "bureau assis debout")],
+    "jardin": [("garden hose", "tuyau arrosage"), ("planter", "jardinière"), ("bird feeder", "mangeoire oiseaux"), ("pool accessories", "accessoire piscine")],
+    "mode-accessoires": [("women bag", "sac femme"), ("sunglasses", "lunettes de soleil"), ("watch", "montre"), ("hair accessories", "accessoire cheveux"), ("wallet", "portefeuille")],
+}
 JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
 PAR_NICHE = 12           # produits gardés par niche
 EUROPE = ["FR", "DE", "ES", "IT"]
@@ -167,6 +181,36 @@ async def annuaire(liste):
     return out
 
 
+async def remplacer(verifiees, boutiques):
+    """Chaque boutique masquée (sans pub) d'une niche est remplacée par une boutique trouvée dans les pubs Meta."""
+    manques = {}
+    if URL and CLE and os.environ.get("ENVOYER"):
+        try:
+            async with httpx.AsyncClient(timeout=60) as c:
+                await c.post(URL + "/api/admin/bestus/rendre", json={"niches": [], "produits": [], "boutiques": verifiees}, headers=H)
+                manques = (await c.get(URL + "/api/admin/bestus/annuaire?n=0", headers=H)).json().get("manques") or {}
+        except Exception: manques = {}
+    else:  # essai : manque = boutiques masquées de ce passage
+        for b in verifiees:
+            if not b["nbPubs"] and b["lues"]: manques[b["niche"]] = manques.get(b["niche"], 0) + 1
+    deja = {b["origine"] for b in boutiques} | {b["origine"] for b in verifiees}
+    for niche_a, b in list(manques.items()): manques[niche_a] = b - sum(1 for x in boutiques if x["niche"] == niche_a)
+    robot = {v: k for k, v in ANNUAIRE.items() if k != "sommeil"}
+    plus = []
+    for niche_a, manque in manques.items():
+        if manque <= 0 or niche_a not in PLUS: continue
+        trouve = 0
+        for us, fr in PLUS[niche_a]:
+            if trouve >= manque: break
+            for mot, pays in ((us, "US"), (fr, "FR")):
+                _, _, bts = await lire_niche(robot[niche_a], [mot], pays)
+                for b in bts:
+                    if b["origine"] not in deja and trouve < manque:
+                        deja.add(b["origine"]); plus.append(b); trouve += 1
+        print(f"remplacement {niche_a:16} à remplacer {manque:3}  trouvées {trouve:3}", flush=True)
+    return plus
+
+
 async def main():
     niches = [n for n in (sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else NICHES) if n in NICHES]
     await moteur.demarrer()
@@ -189,6 +233,7 @@ async def main():
         liste = json.load(open(os.environ["ANNUAIRE_ESSAI"], encoding="utf-8"))
     verifiees = await annuaire(liste) if liste else []
     print(f"annuaire : {len(verifiees)} boutiques vérifiées, {sum(1 for b in verifiees if b['nbPubs'])} avec des pubs actives", flush=True)
+    boutiques += await remplacer(verifiees, boutiques)
     if os.environ.get("SANS_EUROPE"):
         json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
         print(f"fini (sans Europe) : {len(tout)} produits, {round(time.time() - t0)} s", flush=True); return
