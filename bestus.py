@@ -47,6 +47,11 @@ PLUS = {
     "jardin": [("garden hose", "tuyau arrosage"), ("planter", "jardinière"), ("bird feeder", "mangeoire oiseaux"), ("pool accessories", "accessoire piscine")],
     "mode-accessoires": [("women bag", "sac femme"), ("sunglasses", "lunettes de soleil"), ("watch", "montre"), ("hair accessories", "accessoire cheveux"), ("wallet", "portefeuille")],
 }
+# Choix Monark (à valider) : ce qui n'est pas une boutique de produits pour particuliers.
+PAS_ECOM = re.compile(r"\b(gym|gyms|health club|fitness club|studio|studios|clinic|dental|chiropractic|physio|insurance|realty|real estate|mortgage|loan|"
+                      r"course|courses|coaching|webinar|masterclass|academy|consult|agency|corporation|corp|industrial|industries|abrasives?|wholesale|b2b|"
+                      r"supply co|manufacturing|contractor|plumbing|hvac|roofing|dealership|church|university|school|hospital)\b", re.I)
+RARES_PAR_NICHE = 15  # boutiques US par niche dont le produit est cherché en Europe (le reste garde son classement normal)
 JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
 PAR_NICHE = 12           # produits gardés par niche
 EUROPE = ["FR", "DE", "ES", "IT"]
@@ -100,10 +105,12 @@ async def lire_niche(niche, mots, pays="US"):
         site = moteur.site_de(a)
         # Vraie boutique en ligne : la pub mène à une fiche produit (/products/), pas à une salle de sport, un formulaire ou WhatsApp.
         if not site or not slug_de(a.get("lien")) or (a["jours"] or 0) < JOURS_MIN or re.search(r"whatsapp|^lp\.|^go\.|^try\.", site): continue
+        # Pas une boutique e-commerce de niche : services, salles de sport, pros, industrie, formations.
+        if PAS_ECOM.search(" ".join(str(x or "") for x in (site, a.get("page"), a.get("titre"), a.get("lien")))): continue
         b = bout.setdefault(site, {"origine": "https://" + site, "niche": ANNUAIRE[niche], "pays": pays, "page": a["page"], "jours": 0, "nbPubs": 0})
         b["nbPubs"] += 1
         if (a["jours"] or 0) > b["jours"]:
-            b.update({"jours": a["jours"], "page": a["page"] or b["page"], "produit": {"titre": titre_pub(a), "image": a["image"], "url": a["lien"], "lienMeta": a["lienMeta"]}})
+            b.update({"jours": a["jours"], "page": a["page"] or b["page"], "nom": nom_slug(slug_de(a["lien"])), "produit": {"titre": titre_pub(a), "image": a["image"], "url": a["lien"], "lienMeta": a["lienMeta"]}})
     out = []
     for g in groupes.values():
         l = sorted(g.pop("pubs"), key=lambda a: -(a["jours"] or 0))
@@ -181,6 +188,21 @@ async def annuaire(liste):
     return out
 
 
+async def marquer_rares(boutiques):
+    """Bonus : le produit de la pub d'une boutique US n'a aucune pub en Europe (même nom traduit + photo très proche)."""
+    us = {}
+    for b in boutiques:
+        if b["pays"] == "US" and b.get("nom") and b.get("produit", {}).get("image"): us.setdefault(b["niche"], []).append(b)
+    choix = [b for l in us.values() for b in sorted(l, key=lambda x: -x["jours"])[:RARES_PAR_NICHE]]
+    trads = traduire(sorted({b["nom"] for b in choix}))
+    for b in choix:
+        img = await moteur.charger_image(b["produit"]["image"])
+        vref = moteur.empreintes([img])[0] if img is not None else None
+        eu = await en_europe({"nom": b["nom"]}, trads.get(b["nom"]) or {}, vref)
+        b["produit"]["absentEurope"] = all(v["memeProduit"] == 0 for v in eu.values())
+    print(f"rares : {sum(1 for b in choix if b['produit'].get('absentEurope'))} sur {len(choix)} sans pub en Europe", flush=True)
+
+
 async def remplacer(verifiees, boutiques):
     """Chaque boutique masquée (sans pub) d'une niche est remplacée par une boutique trouvée dans les pubs Meta."""
     manques = {}
@@ -234,6 +256,7 @@ async def main():
     verifiees = await annuaire(liste) if liste else []
     print(f"annuaire : {len(verifiees)} boutiques vérifiées, {sum(1 for b in verifiees if b['nbPubs'])} avec des pubs actives", flush=True)
     boutiques += await remplacer(verifiees, boutiques)
+    await marquer_rares(boutiques)
     if os.environ.get("SANS_EUROPE"):
         json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
         print(f"fini (sans Europe) : {len(tout)} produits, {round(time.time() - t0)} s", flush=True); return
