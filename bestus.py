@@ -1,6 +1,6 @@
 """Best-sellers des États-Unis : pubs Meta actives depuis longtemps, par niche, et présence du même produit en Europe.
 Lecture de la bibliothèque publique de pubs (même méthode que moteur.py). Rien n'est acheté, aucune connexion.
-Utilisation : python bestus.py [niches séparées par des virgules] [fichier de traductions] -> bestus.json
+Utilisation : python bestus.py [niches séparées par des virgules] -> bestus.json (ENVOYER=1 : envoi au serveur Monark)
 """
 import asyncio, json, os, re, sys, time
 from urllib.parse import quote, urlparse
@@ -71,20 +71,29 @@ async def lire_niche(niche, mots):
         g["score"] = round(g["jours"] * (1 + min(g["nbPubs"], 6) / 6) * (1 + min(g["versions"], 6) / 12))
         if g["image"] and g["nom"]: out.append(g)
     out.sort(key=lambda g: -g["score"])
-    return out[:PAR_NICHE], len(pubs)
+    parSite, garde = {}, []
+    for g in out:                      # 2 produits au plus par boutique (variété)
+        parSite[g["site"]] = parSite.get(g["site"], 0) + 1
+        if parSite[g["site"]] <= 2: garde.append(g)
+    return garde[:PAR_NICHE], len(pubs)
 
 
-async def traduire(noms, fichier=None):
-    """Nom du produit en français, allemand, espagnol et italien (Workers AI côté serveur Monark)."""
-    if fichier and os.path.exists(fichier):
-        return json.load(open(fichier, encoding="utf-8"))
-    if not URL: return {}
-    try:
-        async with httpx.AsyncClient(timeout=90) as c:
-            r = await c.post(URL + "/api/admin/bestus/traduire", json={"noms": noms}, headers=H)
-            return r.json().get("traductions") or {} if r.status_code == 200 else {}
-    except Exception:
-        return {}
+def traduire(noms):
+    """Nom du produit en français, allemand, espagnol et italien : modèles de traduction gratuits Opus-MT (Helsinki-NLP, licence CC BY 4.0),
+    calculés sur la machine du robot (aucun service payant, aucun quota)."""
+    from transformers import MarianMTModel, MarianTokenizer
+    out = {n: {} for n in noms}
+    if not noms: return out
+    for code in ["fr", "de", "es", "it"]:
+        nom_m = f"Helsinki-NLP/opus-mt-en-{code}"
+        tok, mod = MarianTokenizer.from_pretrained(nom_m), MarianMTModel.from_pretrained(nom_m).eval()
+        for k in range(0, len(noms), 32):
+            lot = noms[k:k + 32]
+            enc = tok(lot, return_tensors="pt", padding=True, truncation=True, max_length=32)
+            gen = mod.generate(**enc, max_new_tokens=24, num_beams=2)
+            for n, t in zip(lot, tok.batch_decode(gen, skip_special_tokens=True)):
+                out[n][code] = re.sub(r"[^\w\s-]", " ", t).strip().lower()
+    return out
 
 
 async def en_europe(p, trad, vref):
@@ -112,7 +121,6 @@ async def en_europe(p, trad, vref):
 
 async def main():
     niches = [n for n in (sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else NICHES) if n in NICHES]
-    ftrad = sys.argv[2] if len(sys.argv) > 2 else None
     await moteur.demarrer()
     t0, tout, resume = time.time(), [], {}
     for n in niches:
@@ -123,7 +131,7 @@ async def main():
     if os.environ.get("SANS_EUROPE"):
         json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
         print(f"fini (sans Europe) : {len(tout)} produits, {round(time.time() - t0)} s", flush=True); return
-    trads = await traduire(sorted({p["nom"] for p in tout}), ftrad)
+    trads = traduire(sorted({p["nom"] for p in tout}))
     for p in tout:
         img = await moteur.charger_image(p["image"])
         vref = moteur.empreintes([img])[0] if img is not None else None
@@ -131,7 +139,7 @@ async def main():
         p["absentEurope"] = all(v["memeProduit"] == 0 for v in p["europe"].values())
     json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "temps": round(time.time() - t0)}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
     print(f"fini : {len(tout)} produits, {sum(p['absentEurope'] for p in tout)} sans pub en Europe, {round(time.time() - t0)} s", flush=True)
-    if URL and CLE and not ftrad:
+    if URL and CLE and os.environ.get("ENVOYER"):
         async with httpx.AsyncClient(timeout=60) as c:
             r = await c.post(URL + "/api/admin/bestus/rendre", json={"niches": list(resume), "produits": tout}, headers=H)
             print("envoi serveur :", r.status_code, flush=True)
