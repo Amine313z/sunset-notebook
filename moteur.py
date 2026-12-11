@@ -90,29 +90,24 @@ async def lire_page(url, pubs):
 # Meta publie, pour chaque pub diffusée dans l'UE, le nombre estimé de comptes qui l'ont vue au moins une fois
 # (Digital Services Act ; champ eu_total_reach de l'API). Rien hors UE. Ni ventes ni conversions : jamais publiées.
 PAYS_UE = {"FR", "BE", "DE", "ES", "IT", "NL"}
-JS_COUV = """async (id) => {
-  const att = (ms) => new Promise(r => setTimeout(r, ms));
-  let d = null;
-  for (let i = 0; i < 12 && !d; i++) { await att(700); d = [...document.querySelectorAll('[role=dialog]')].find(x => x.innerText.includes(id)); }
-  if (!d) return null;
-  const b = [...d.querySelectorAll('div[role=button],a')].find(x => /^(Voir les détails de la publicité|See ad details)$/.test(x.innerText.trim()));
-  if (!b) return null; b.click(); await att(2500);
-  const dd = [...document.querySelectorAll('[role=dialog]')].pop();
-  [...dd.querySelectorAll('[role=heading],div[role=button]')].filter(x => /Transparence par lieu|transparency by location/i.test(x.innerText)).forEach(x => x.click());
-  for (let i = 0; i < 8; i++) { await att(700); const m = dd.innerText.match(/(?:Couverture|Reach)\\n([\\d\\s\\u00a0\\u202f,.]+)\\n/); if (m) return m[1].replace(/\\D/g, ''); }
-  return null;
-}"""
-
-async def couverture(id_pub, pays):
+async def couverture(id_pub, pays, trace=False):
     nav = await navigateur()
     ctx = await nav.new_context(locale="fr-FR", user_agent=UA, viewport={"width": 1400, "height": 1600})
     try:
         page = await ctx.new_page()
         await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
         await page.goto(f"https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country={pays}&id={id_pub}", wait_until="domcontentloaded", timeout=45000)
-        v = await page.evaluate(JS_COUV, str(id_pub))
-        return int(v) if v else None
-    except Exception:
+        boite = page.locator("[role=dialog]", has_text=str(id_pub)).first
+        await boite.get_by_text(re.compile(r"^(Voir les détails de la publicité|See ad details)$")).first.click(timeout=15000)
+        details = page.locator("[role=dialog]", has_text=re.compile("Transparence par lieu|transparency by location", re.I)).last
+        await details.get_by_text(re.compile("^(Transparence par lieu|.*transparency by location)$", re.I)).first.click(timeout=15000)
+        await details.get_by_text(re.compile(r"^(Couverture|Reach)$")).first.wait_for(timeout=15000)
+        txt = await details.inner_text()
+        m = re.search(r"(?:Couverture|Reach)\n([\d\s\u00a0\u202f,.]+)\n", txt)
+        if trace and not m: print(txt[:1500])
+        return int(re.sub(r"\D", "", m.group(1))) if m else None
+    except Exception as e:
+        if trace: print("ERREUR", type(e).__name__, str(e)[:300])
         return None
     finally:
         await ctx.close()

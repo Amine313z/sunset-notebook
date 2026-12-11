@@ -8,5 +8,5 @@ async def m():
     await page.wait_for_timeout(6000)
     t = await page.evaluate("() => [...document.querySelectorAll('[role=dialog]')].map(d => d.innerText.slice(0,300)).join('\\n=====\\n') + '\\n#####\\n' + document.body.innerText.slice(0,600)")
     print(t)
-    print('VAL', await moteur.couverture(sys.argv[1], 'FR'))
+    print('VAL', await moteur.couverture(sys.argv[1], 'FR', True))
 asyncio.run(m())
