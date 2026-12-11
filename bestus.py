@@ -192,7 +192,7 @@ async def remplacer(verifiees, boutiques):
         except Exception: manques = {}
     else:  # essai : manque = boutiques masquées de ce passage
         for b in verifiees:
-            if not b["nbPubs"] and b["lues"]: manques[b["niche"]] = manques.get(b["niche"], 0) + 1
+            if not b["nbPubs"]: manques[b["niche"]] = manques.get(b["niche"], 0) + 1
     deja = {b["origine"] for b in boutiques} | {b["origine"] for b in verifiees}
     for niche_a, b in list(manques.items()): manques[niche_a] = b - sum(1 for x in boutiques if x["niche"] == niche_a)
     robot = {v: k for k, v in ANNUAIRE.items() if k != "sommeil"}
