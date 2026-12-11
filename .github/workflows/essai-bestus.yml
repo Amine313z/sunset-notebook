@@ -1,0 +1,19 @@
+name: essai-bestus
+on:
+  workflow_dispatch:
+    inputs:
+      niches: { description: niches, default: 'maison,sommeil' }
+      europe: { description: 'fichier de traductions (vide = sans Europe)', default: '' }
+jobs:
+  e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - run: python bestus.py "${{ inputs.niches }}" "${{ inputs.europe }}"
+        env:
+          SANS_EUROPE: ${{ inputs.europe == '' && '1' || '' }}
+      - uses: actions/upload-artifact@v4
+        with: { name: bestus, path: bestus.json }
