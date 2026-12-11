@@ -80,7 +80,7 @@ async def trouver(d):
     cle = (q.lower(), pays, tuple(refs_src))
     if cle in CACHE and time.time() - CACHE[cle][0] < 86400: return CACHE[cle][1]
     t0 = time.time()
-    # Deux recherches (nom précis, puis nom plus large), l'une après l'autre ; on garde les 24 premiers de chacune.
+    # Deux recherches (nom précis, puis nom plus large), l'une après l'autre ; tous les résultats sont comparés.
     listes = []
     async with ALI:
         for rq in requetes:
@@ -89,15 +89,15 @@ async def trouver(d):
     bloque = all(l is None for l in listes)
     items, vus = [], set()
     for l in listes:
-        for x in (l or [])[:24]:
+        for x in (l or []):
             if x["id"] not in vus: vus.add(x["id"]); items.append(x)
     res = {"q": q, "pays": pays, "bloque": bloque, "lus": len(items), "produits": []}
     refs = [x for x in await asyncio.gather(*(moteur.charger_image(s) for s in refs_src)) if x is not None]
     if items and refs:
-        items = items[:48]
+        items = items[:110]
         # Chaque photo du concurrent contre chaque photo du produit AliExpress (4 au plus) : on garde la meilleure paire.
         # Une seule photo (souvent une image avec du texte) classe mal ; plusieurs photos retrouvent le même produit.
-        srcs = [(i, lien_image(u)) for i, x in enumerate(items) for u in (x.get("photos") or [x.get("image")])[:4] if u]
+        srcs = [(i, lien_image(u)) for i, x in enumerate(items) for u in (x.get("photos") or [x.get("image")])[:3] if u]
         imgs = await asyncio.gather(*(moteur.charger_image(u) for _, u in srcs))
         ok = [(i, im) for (i, _), im in zip(srcs, imgs) if im is not None]
         if ok:
@@ -115,7 +115,11 @@ async def trouver(d):
                 x["image"] = "https:" + x["image"] if (x.get("image") or "").startswith("//") else x.get("image")
                 x["lien"] = f"https://www.aliexpress.com/item/{x['id']}.html"
                 x.pop("photos", None)
-            res["produits"] = sorted((items[i] for i in best), key=lambda x: -x["ressemblance"])[:8]
+            tri, vues = [], set()
+            for x in sorted((items[i] for i in best), key=lambda x: -x["ressemblance"]):
+                if x.get("image") in vues: continue        # même photo = même annonce recopiée par plusieurs vendeurs
+                vues.add(x.get("image")); tri.append(x)
+            res["produits"] = tri[:8]
             res["parClip"] = [x["id"] for x in sorted((items[i] for i in best), key=lambda x: -x["clip"])[:3]]
     res["temps"] = round(time.time() - t0, 1)
     CACHE[cle] = (time.time(), res)
