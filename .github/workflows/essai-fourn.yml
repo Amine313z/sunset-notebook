@@ -1,0 +1,13 @@
+name: essai-fourn
+on: workflow_dispatch
+jobs:
+  e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - run: python essai_fourn.py cas_fourn.json
+      - uses: actions/upload-artifact@v4
+        with: { name: fourn, path: fourn.json }
