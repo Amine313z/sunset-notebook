@@ -15,3 +15,5 @@ jobs:
         with: { path: ~/.cache/huggingface, key: clip-b32 }
       - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium
       - run: python essai.py "${{ inputs.q }}" "${{ inputs.photo }}"
+      - uses: actions/upload-artifact@v4
+        with: { name: resultat, path: resultat.json }
