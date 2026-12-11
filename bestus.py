@@ -52,6 +52,9 @@ PAS_ECOM = re.compile(r"\b(gym|gyms|health club|fitness club|studio|studios|clin
                       r"course|courses|coaching|webinar|masterclass|academy|consult|agency|corporation|corp|industrial|industries|abrasives?|wholesale|b2b|"
                       r"supply co|manufacturing|contractor|plumbing|hvac|roofing|dealership|church|university|school|hospital)\b", re.I)
 RARES_PAR_NICHE = 15  # boutiques US par niche dont le produit est cherché en Europe (le reste garde son classement normal)
+# Pays lus en plus des États-Unis : Amérique, Europe, Asie (pays où les pubs sont surtout en anglais pour l'Asie).
+PAYS_SCAN = ["CA", "FR", "GB", "DE", "ES", "IT", "SG", "PH", "MY"]
+MOTS_TRAD = {}
 JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
 PAR_NICHE = 12           # produits gardés par niche
 EUROPE = ["FR", "DE", "ES", "IT"]
@@ -192,7 +195,7 @@ async def marquer_rares(boutiques):
     """Bonus : le produit de la pub d'une boutique US n'a aucune pub en Europe (même nom traduit + photo très proche)."""
     us = {}
     for b in boutiques:
-        if b["pays"] == "US" and b.get("nom") and b.get("produit", {}).get("image"): us.setdefault(b["niche"], []).append(b)
+        if b["pays"] in ("US", "CA", "SG", "PH", "MY") and b.get("nom") and b.get("produit", {}).get("image"): us.setdefault(b["niche"], []).append(b)
     choix = [b for l in us.values() for b in sorted(l, key=lambda x: -x["jours"])[:RARES_PAR_NICHE]]
     trads = traduire(sorted({b["nom"] for b in choix}))
     for b in choix:
@@ -224,7 +227,7 @@ async def remplacer(verifiees, boutiques):
         trouve = 0
         for us, fr in PLUS[niche_a]:
             if trouve >= manque: break
-            for mot, pays in ((us, "US"), (fr, "FR")):
+            for mot, pays in ((us, "US"), (fr, "FR"), (us, "GB"), (us, "CA"), (us, "SG")):
                 _, _, bts = await lire_niche(robot[niche_a], [mot], pays)
                 for b in bts:
                     if b["origine"] not in deja and trouve < manque:
@@ -238,12 +241,23 @@ async def main():
     await moteur.demarrer()
     t0, tout, resume = time.time(), [], {}
     boutiques = []
+    # Mots des niches traduits en allemand, espagnol, italien (Opus-MT, gratuit) pour lire les pubs de ces pays.
+    noms = sorted({m for n in niches for m in NICHES[n][:2]})
+    tr = traduire(noms)
+    for pays, code in (("DE", "de"), ("ES", "es"), ("IT", "it")):
+        MOTS_TRAD[pays] = {n: [tr.get(m, {}).get(code) or m for m in NICHES[n][:2]] for n in niches}
     for n in niches:
         prods, lues, bts = await lire_niche(n, NICHES[n], "US")
-        _, luesfr, btsfr = await lire_niche(n, NICHES_FR[n], "FR") if n in NICHES_FR else (None, 0, [])
-        resume[n] = {"pubsLues": lues + luesfr, "produits": len(prods), "boutiques": len(bts) + len(btsfr)}
-        tout += prods; boutiques += bts + btsfr
-        print(f"{n:10} pubs lues {lues:4}+{luesfr:4}  produits {len(prods):3}  boutiques US {len(bts):3} FR {len(btsfr):3}", flush=True)
+        vus, parpays = {b["origine"] for b in bts}, {"US": len(bts)}
+        for pays in PAYS_SCAN:
+            mots = NICHES_FR.get(n) if pays == "FR" else (MOTS_TRAD.get(pays, {}).get(n) if pays in MOTS_TRAD else NICHES[n][:2])
+            if not mots: continue
+            _, l2, b2 = await lire_niche(n, mots, pays)
+            b2 = [b for b in b2 if b["origine"] not in vus]; vus |= {b["origine"] for b in b2}
+            lues += l2; bts += b2; parpays[pays] = len(b2)
+        resume[n] = {"pubsLues": lues, "produits": len(prods), "boutiques": len(bts), "parPays": parpays}
+        tout += prods; boutiques += bts
+        print(f"{n:10} pubs lues {lues:5}  produits {len(prods):3}  boutiques {len(bts):3} {parpays}", flush=True)
     # Ancien annuaire : 200 boutiques par nuit, les moins récemment vérifiées d'abord (liste donnée par le serveur).
     liste = []
     if URL and CLE and os.environ.get("ENVOYER"):
