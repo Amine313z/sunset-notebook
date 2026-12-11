@@ -10,7 +10,7 @@ FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 async def traiter(c, dem):
     try:
-        res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents")))
+        res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), dem.get("variantes")))
         corps = {"id": dem["id"], "resultat": res}
     except Exception as e:
         print("erreur :", type(e).__name__, flush=True); corps = {"id": dem["id"], "erreur": str(e)[:300]}

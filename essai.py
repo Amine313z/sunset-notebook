@@ -3,13 +3,15 @@ import asyncio, json, sys
 import moteur
 async def main():
     await moteur.demarrer()
-    q, pays = sys.argv[1].rsplit(":", 1)
+    parts = sys.argv[1].split(":")  # "produit:PAYS" ou "produit:PAYS:nom1|nom2|nom3"
+    q, pays = parts[0], parts[1]
+    var = [v for v in (parts[2].split("|") if len(parts) > 2 else []) if v]
     photo = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None
     if photo == "auto":  # essai : la photo de fiche d'un concurrent joue le rôle de la photo du membre
-        r0 = await moteur.pubs(moteur.Demande(q, pays))
+        r0 = await moteur.pubs(moteur.Demande(q, pays, None, 6, var))
         photo = next(((c.get("fiche") or {}).get("photos") or [None])[0] for c in r0["concurrents"][2:] if (c.get("fiche") or {}).get("photos"))
         print("photo d'essai :", photo); moteur.CACHE.clear()
-    r = await moteur.pubs(moteur.Demande(q, pays, photo))
+    r = await moteur.pubs(moteur.Demande(q, pays, photo, 6, var))
     print(f"{q} ({pays}) : {r['pubsTrouvees']} pubs sur le produit, temps {r['temps']}")
     for c in r["concurrents"]:
         f = c.get("fiche") or {}

@@ -180,16 +180,20 @@ def seuil(rac):
     n = len(rac)
     return 1.0 if n <= 2 else (n - 1) / n
 
-def pertinente(a, rac):
+# racs = liste de jeux de racines (nom du membre + noms des vendeurs) : une pub compte si l'un d'eux y est.
+def contient(racs, txt):
+    return any(score_texte(r, txt) >= seuil(r) - 1e-9 for r in racs if r)
+
+def pertinente(a, racs):
     lien = urlparse(a.get("lien") or "").path.replace("-", " ").replace("_", " ")
     txt = " ".join(x for x in [a.get("titre") or "", a.get("texte") or "", lien] if "{{" not in x)
-    return score_texte(rac, txt) >= seuil(rac) - 1e-9
+    return contient(racs, txt)
 
-def forte(a, rac):
+def forte(a, racs):
     """Le produit est au premier plan de la pub : titre, adresse de la fiche ou début du texte (pas un mot perdu plus bas)."""
     lien = urlparse(a.get("lien") or "").path.replace("-", " ").replace("_", " ")
     txt = " ".join(x for x in [a.get("titre") or "", lien, (a.get("texte") or "")[:220]] if "{{" not in x)
-    return score_texte(rac, txt) >= seuil(rac) - 1e-9
+    return contient(racs, txt)
 
 def site_de(a):
     s = (a.get("site") or "").lower()
@@ -197,22 +201,26 @@ def site_de(a):
 
 
 class Demande:
-    def __init__(self, q, pays="FR", image=None, concurrents=6):
+    def __init__(self, q, pays="FR", image=None, concurrents=6, variantes=None):
         self.q, self.pays, self.image, self.concurrents = q, pays or "FR", image, concurrents or 6
+        self.variantes = [str(v)[:50] for v in (variantes or []) if v][:3]
 
 
 async def pubs(d):
     q, pays = (d.q or "").strip()[:80], d.pays.upper()[:2]
     if not q: raise ValueError("Produit manquant")
-    cle = (q.lower(), pays, (d.image or "")[:200])
+    cle = (q.lower(), pays, (d.image or "")[:200], tuple(d.variantes))
     if cle in CACHE and time.time() - CACHE[cle][0] < 86400: return {**CACHE[cle][1], "memoire": True}
     async with VERROU:
         t0, brut = time.time(), {}
         base = f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(q)}"
         variantes = ["&media_type=all&search_type=keyword_unordered", "&media_type=image&search_type=keyword_unordered",
                      "&media_type=video&search_type=keyword_unordered", "&media_type=all&search_type=keyword_exact_phrase"]
-        await asyncio.gather(*(lire_page(base + v, brut) for v in variantes))
-        rac = racines(q)
+        autres = [f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(v)}&media_type=all&search_type=keyword_unordered" for v in d.variantes]
+        await asyncio.gather(*(lire_page(u, brut) for u in [base + v for v in variantes] + autres))
+        # Racines du nom du membre + de chaque nom vendeur qui partage au moins un mot avec lui (garde-fou contre un autre produit).
+        r0 = racines(q)
+        rac = [r0] + [r for r in (racines(v) for v in d.variantes) if r and set(r) & set(r0)]
         trouvees = [propre(a) for a in brut.values()]
         for a in trouvees: a["surProduit"] = pertinente(a, rac)
         lues = len(trouvees)
@@ -256,7 +264,8 @@ async def pubs(d):
             for l in liens:
                 f = await fiche_shopify(l, pays)
                 if not f or f.get("bloque"): continue
-                f["pertinente"] = score_texte(rac, (f.get("titre") or "") + " " + urlparse(f.get("url") or "").path.replace("-", " ")) >= 0.5
+                tf = (f.get("titre") or "") + " " + urlparse(f.get("url") or "").path.replace("-", " ")
+                f["pertinente"] = max(score_texte(r, tf) for r in rac) >= 0.5
                 if f["pertinente"]: return f
                 premiere = premiere or f
             return premiere
@@ -289,7 +298,7 @@ async def pubs(d):
             # 2e essai, deux à la fois, pour celles ratées sous la charge (page Meta lente).
             sem = asyncio.Semaphore(2)
             await asyncio.gather(*(une(a) for a in cand if a.get("couverture") is None))
-        res = {"q": q, "pays": pays, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": concurrents,
+        res = {"q": q, "pays": pays, "variantes": d.variantes, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": concurrents,
                "pubsProduit": sorted(trouvees, key=lambda a: -(a["jours"] or 0))[:60],
                "temps": {"recherche": round(t1 - t0, 1), "concurrents": round(t2 - t1, 1), "total": round(time.time() - t0, 1)}}
         CACHE[cle] = (time.time(), res)
