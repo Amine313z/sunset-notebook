@@ -58,18 +58,27 @@ def lien_image(src):
 async def trouver(d):
     """d : {q (mots-clés anglais), titre, image, photos (photos du concurrent, lues par le navigateur du membre), pays}
     La provenance et le délai annoncé sont lus dans le navigateur du membre (Shopify refuse les robots)."""
-    q, pays = (d.get("q") or d.get("titre") or "").strip()[:80], (d.get("pays") or "FR").upper()[:2]
+    q, pays = (d.get("q") or d.get("titre") or "").strip()[:130], (d.get("pays") or "FR").upper()[:2]
+    requetes = [x.strip() for x in q.split("|") if x.strip()][:2] or [q]
     refs_src = list(dict.fromkeys([x for x in ([d.get("image")] + list(d.get("photos") or [])) if x]))[:5]
     cle = (q.lower(), pays, tuple(refs_src))
     if cle in CACHE and time.time() - CACHE[cle][0] < 86400: return CACHE[cle][1]
     t0 = time.time()
+    # Deux recherches (nom précis, puis nom plus large), l'une après l'autre ; on garde les 24 premiers de chacune.
+    listes = []
     async with ALI:
-        items = await recherche_ali(q, pays)
-        await asyncio.sleep(1.5)
-    res = {"q": q, "pays": pays, "bloque": items is None, "lus": len(items or []), "produits": []}
+        for rq in requetes:
+            listes.append(await recherche_ali(rq, pays))
+            await asyncio.sleep(1.5)
+    bloque = all(l is None for l in listes)
+    items, vus = [], set()
+    for l in listes:
+        for x in (l or [])[:24]:
+            if x["id"] not in vus: vus.add(x["id"]); items.append(x)
+    res = {"q": q, "pays": pays, "bloque": bloque, "lus": len(items), "produits": []}
     refs = [x for x in await asyncio.gather(*(moteur.charger_image(s) for s in refs_src)) if x is not None]
     if items and refs:
-        items = items[:36]
+        items = items[:48]
         # Chaque photo du concurrent contre chaque photo du produit AliExpress (4 au plus) : on garde la meilleure paire.
         # Une seule photo (souvent une image avec du texte) classe mal ; plusieurs photos retrouvent le même produit.
         srcs = [(i, lien_image(u)) for i, x in enumerate(items) for u in (x.get("photos") or [x.get("image")])[:4] if u]
