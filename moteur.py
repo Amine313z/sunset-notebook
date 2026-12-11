@@ -86,6 +86,38 @@ async def lire_page(url, pubs):
         await ctx.close()
 
 
+# ---------- portée UE (« Couverture ») ----------
+# Meta publie, pour chaque pub diffusée dans l'UE, le nombre estimé de comptes qui l'ont vue au moins une fois
+# (Digital Services Act ; champ eu_total_reach de l'API). Rien hors UE. Ni ventes ni conversions : jamais publiées.
+PAYS_UE = {"FR", "BE", "DE", "ES", "IT", "NL"}
+JS_COUV = """async (id) => {
+  const att = (ms) => new Promise(r => setTimeout(r, ms));
+  let d = null;
+  for (let i = 0; i < 12 && !d; i++) { await att(700); d = [...document.querySelectorAll('[role=dialog]')].find(x => x.innerText.includes(id)); }
+  if (!d) return null;
+  const b = [...d.querySelectorAll('div[role=button],a')].find(x => /^(Voir les détails de la publicité|See ad details)$/.test(x.innerText.trim()));
+  if (!b) return null; b.click(); await att(2500);
+  const dd = [...document.querySelectorAll('[role=dialog]')].pop();
+  [...dd.querySelectorAll('[role=heading],div[role=button]')].filter(x => /Transparence par lieu|transparency by location/i.test(x.innerText)).forEach(x => x.click());
+  for (let i = 0; i < 8; i++) { await att(700); const m = dd.innerText.match(/(?:Couverture|Reach)\\n([\\d\\s\\u00a0\\u202f,.]+)\\n/); if (m) return m[1].replace(/\\D/g, ''); }
+  return null;
+}"""
+
+async def couverture(id_pub, pays):
+    nav = await navigateur()
+    ctx = await nav.new_context(locale="fr-FR", user_agent=UA, viewport={"width": 1400, "height": 1600})
+    try:
+        page = await ctx.new_page()
+        await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
+        await page.goto(f"https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country={pays}&id={id_pub}", wait_until="domcontentloaded", timeout=45000)
+        v = await page.evaluate(JS_COUV, str(id_pub))
+        return int(v) if v else None
+    except Exception:
+        return None
+    finally:
+        await ctx.close()
+
+
 # ---------- photos (CLIP) ----------
 CLIENT = httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": UA})
 
@@ -249,6 +281,16 @@ async def pubs(d):
         else:
             concurrents.sort(key=lambda c: (-(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))
         concurrents = concurrents[: max(1, min(d.concurrents, 8))]
+        # Portée UE des pubs candidates au classement best-sellers (sur le produit, 30 jours ou plus), 10 au plus.
+        if pays in PAYS_UE:
+            cand, vus = [], set()
+            for a in sorted((a for c in concurrents for a in c["pubs"] if a["surProduit"] and (a["jours"] or 0) >= 30), key=lambda a: -(a["jours"] or 0)):
+                if a["id"] not in vus: vus.add(a["id"]); cand.append(a)
+            cand = cand[:10]
+            sem = asyncio.Semaphore(4)
+            async def une(a):
+                async with sem: a["couverture"] = await couverture(a["id"], pays)
+            await asyncio.gather(*(une(a) for a in cand))
         res = {"q": q, "pays": pays, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": concurrents,
                "pubsProduit": sorted(trouvees, key=lambda a: -(a["jours"] or 0))[:60],
                "temps": {"recherche": round(t1 - t0, 1), "concurrents": round(t2 - t1, 1), "total": round(time.time() - t0, 1)}}
