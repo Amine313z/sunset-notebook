@@ -218,9 +218,9 @@ async def pubs(d):
                      "&media_type=video&search_type=keyword_unordered", "&media_type=all&search_type=keyword_exact_phrase"]
         autres = [f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(v)}&media_type=all&search_type=keyword_unordered" for v in d.variantes]
         await asyncio.gather(*(lire_page(u, brut) for u in [base + v for v in variantes] + autres))
-        # Racines du nom du membre + de chaque nom vendeur qui partage au moins un mot avec lui (garde-fou contre un autre produit).
+        # Racines du nom du membre + des noms vendeurs (traductions, orthographes) d'au moins 2 mots (un seul mot = trop large).
         r0 = racines(q)
-        rac = [r0] + [r for r in (racines(v) for v in d.variantes) if r and set(r) & set(r0)]
+        rac = [r0] + [r for r in (racines(v) for v in d.variantes) if len(r) >= min(2, len(r0))]
         trouvees = [propre(a) for a in brut.values()]
         for a in trouvees: a["surProduit"] = pertinente(a, rac)
         lues = len(trouvees)
