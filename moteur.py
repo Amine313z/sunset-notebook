@@ -157,7 +157,11 @@ async def pubs(d):
             concurrents.append({"pageId": i, "page": l[0]["page"] if l else None, "site": site, "pubs": sorted(l, key=lambda a: -(a["jours"] or 0)),
                                 "nbPubs": len(l), "plusAncienne": max([a["jours"] or 0 for a in l] or [0]), "maxVersions": max([a["versions"] for a in l] or [1]),
                                 "surLeProduit": compte.get(i, 0)})
-        fiches = await asyncio.gather(*(fiche_shopify(next((a["lien"] for a in c["pubs"] if a["lien"] and "/products/" in a["lien"]), "") or "") for c in concurrents))
+        # Fiche du produit cherché : d'abord le lien d'une pub trouvée sur ce produit, sinon une autre pub de la page.
+        def lien_fiche(c):
+            sur = [a for a in trouvees if a["pageId"] == c["pageId"]] + c["pubs"]
+            return next((a["lien"] for a in sur if a["lien"] and "/products/" in a["lien"]), "") or ""
+        fiches = await asyncio.gather(*(fiche_shopify(lien_fiche(c)) for c in concurrents))
         for c, f in zip(concurrents, fiches): c["fiche"] = f
         if ref is not None:
             vref = empreintes([ref])[0]
