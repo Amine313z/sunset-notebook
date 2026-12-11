@@ -189,11 +189,25 @@ def pertinente(a, racs):
     txt = " ".join(x for x in [a.get("titre") or "", a.get("texte") or "", lien] if "{{" not in x)
     return contient(racs, txt)
 
+def en_bloc(r, texte):
+    """Les mots du produit sont proches (fenêtre = nombre de mots + 2), pas éparpillés :
+    « lampe coucher de soleil » oui ; « lampe solaire qui s'allume au coucher du soleil » non."""
+    if len(r) <= 1: return score_texte(r, texte) >= 1
+    mots = re.sub(r"[^a-z0-9]+", " ", norm(texte)).split()
+    k = len(r); larg = len(r) + 2
+    pos = [(i, j) for i, m in enumerate(mots) for j, x in enumerate(r) if m.startswith(x)]
+    for i0, _ in pos:
+        if len({j for i, j in pos if i0 <= i < i0 + larg}) >= k: return True
+    return False
+
+def contient_bloc(racs, txt):
+    return any(en_bloc(r, txt) for r in racs if r)
+
 def forte(a, racs):
     """Le produit est au premier plan de la pub : titre, adresse de la fiche ou début du texte (pas un mot perdu plus bas)."""
     lien = urlparse(a.get("lien") or "").path.replace("-", " ").replace("_", " ")
-    txt = " ".join(x for x in [a.get("titre") or "", lien, (a.get("texte") or "")[:220]] if "{{" not in x)
-    return contient(racs, txt)
+    parts = [x for x in [a.get("titre") or "", lien, (a.get("texte") or "")[:220]] if "{{" not in x]
+    return any(contient_bloc(racs, x) for x in parts)
 
 def site_de(a):
     s = (a.get("site") or "").lower()
@@ -265,7 +279,7 @@ async def pubs(d):
                 f = await fiche_shopify(l, pays)
                 if not f or f.get("bloque"): continue
                 tf = (f.get("titre") or "") + " " + urlparse(f.get("url") or "").path.replace("-", " ")
-                f["pertinente"] = max(score_texte(r, tf) for r in rac) >= 0.5
+                f["pertinente"] = any(en_bloc(r, f.get("titre") or "") or en_bloc(r, urlparse(f.get("url") or "").path.replace("-", " ")) for r in rac if r)
                 if f["pertinente"]: return f
                 premiere = premiere or f
             return premiere
