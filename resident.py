@@ -1,7 +1,7 @@
 """Robot résident : prend les demandes en attente, les traite, renvoie le résultat. Tourne ~5 h 45."""
 import asyncio, os, time, traceback
 import httpx
-import moteur
+import moteur, fournisseur
 
 URL, CLE = os.environ["SERVEUR_URL"].rstrip("/"), os.environ["SERVEUR_CLE"]
 H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
@@ -24,10 +24,38 @@ async def traiter(c, dem):
     print(time.strftime("%H:%M:%S"), "ok" if "resultat" in corps else "erreur", f"{corps['resultat']['temps']['total']} s" if "resultat" in corps else "", flush=True)
 
 
+async def traiter_fourn(c, dem):
+    try:
+        corps = {"id": dem["id"], "resultat": await fournisseur.trouver(dem)}
+    except Exception as e:
+        print("erreur fournisseur :", type(e).__name__, flush=True); corps = {"id": dem["id"], "erreur": str(e)[:300]}
+    for _ in range(3):
+        try:
+            r = await c.post(URL + "/api/admin/fourn/rendre", json=corps, headers=H)
+            if r.status_code < 500: break
+        except Exception:
+            await asyncio.sleep(2)
+    print(time.strftime("%H:%M:%S"), "fournisseur", "ok" if "resultat" in corps else "erreur", flush=True)
+
+
+async def boucle_fourn(c):
+    # Une recherche fournisseur à la fois (AliExpress) ; tourne à côté des analyses de pubs.
+    while time.time() < FIN:
+        try:
+            r = await c.get(URL + "/api/admin/fourn/prendre", headers=H)
+            dem = r.json().get("demande") if r.status_code == 200 else None
+            if dem:
+                await traiter_fourn(c, dem); continue
+        except Exception as e:
+            print("prendre fournisseur :", type(e).__name__, flush=True)
+        await asyncio.sleep(3)
+
+
 async def main():
     await moteur.demarrer()
     taches = set()
     async with httpx.AsyncClient(timeout=20) as c:
+        fourn = asyncio.create_task(boucle_fourn(c))
         while time.time() < FIN:
             try:
                 if len(taches) < 3:
@@ -40,5 +68,6 @@ async def main():
                 print("prendre :", type(e).__name__, flush=True)
             await asyncio.sleep(2)
         if taches: await asyncio.wait(taches, timeout=120)
+        await asyncio.wait([fourn], timeout=90)
 
 asyncio.run(main())

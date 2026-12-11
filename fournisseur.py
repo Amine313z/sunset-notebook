@@ -55,9 +55,10 @@ async def fiche_concurrent(url):
             texte = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)[\s\S]*?</\1>", " ", h.text))) if h.status_code == 200 else ""
         delais = [d.group(0).strip() for d in DELAI.finditer(texte)]
         delai = next((d for d in delais if re.search(r"livr|exp[ée]d|deliver|ship|recev|arriv", d, re.I) and not re.search(r"rembours|refund|retour|return", d, re.I)), None)
-        return {"skus": [v.get("sku") for v in (p.get("variants") or [])][:20], "vendeur": p.get("vendor"), "delai": delai[:160] if delai else None}
-    except Exception:
-        return {}
+        return {"skus": [v.get("sku") for v in (p.get("variants") or [])][:20], "vendeur": p.get("vendor"), "delai": delai[:160] if delai else None,
+                "statut": [r.status_code, h.status_code]}
+    except Exception as e:
+        return {"statut": type(e).__name__}
 
 
 # ---------- 2. AliExpress ----------
@@ -109,7 +110,7 @@ async def trouver(d):
         await asyncio.sleep(1.5)
     fiche = await fiche_t
     res = {"q": q, "pays": pays, "provenance": provenance(fiche.get("skus") or []) if fiche else None,
-           "delaiAnnonce": fiche.get("delai") if fiche else None, "bloque": items is None, "lus": len(items or []), "produits": []}
+           "delaiAnnonce": fiche.get("delai") if fiche else None, "lecture": fiche.get("statut"), "bloque": items is None, "lus": len(items or []), "produits": []}
     ref = await moteur.charger_image(d["image"]) if d.get("image") else None
     if items and ref is not None:
         imgs = await asyncio.gather(*(moteur.charger_image(lien_image(x["image"])) for x in items))
