@@ -107,16 +107,24 @@ def empreintes(images):
     return v.numpy()
 
 
-async def fiche_shopify(lien):
-    """Prix, titre et photos de la fiche produit (Shopify : /products/x.js)."""
+DEVISES = {"FR": "EUR", "BE": "EUR", "DE": "EUR", "ES": "EUR", "IT": "EUR", "NL": "EUR", "CH": "CHF", "CA": "CAD", "US": "USD", "GB": "GBP", "AU": "AUD"}
+
+async def fiche_shopify(lien, pays="FR"):
+    """Prix, titre et photos de la fiche produit (Shopify : /products/x.js), dans la devise du pays visé si la boutique la propose.
+    Le robot tourne aux États-Unis : sans ce réglage, les boutiques multi-devises montrent leur prix en dollars."""
     try:
         u = urlparse(lien)
         m = re.search(r"/products/([^/?#]+)", u.path)
         if not m: return None
-        r = await CLIENT.get(f"{u.scheme}://{u.netloc}/products/{m.group(1)}.js")
-        if r.status_code != 200: return {"bloque": r.status_code}
-        p = r.json()
-        return {"titre": p.get("title"), "prix": (p.get("price") or 0) / 100, "prixBarre": (p.get("compare_at_price") or 0) / 100 or None,
+        base, dev = f"{u.scheme}://{u.netloc}", DEVISES.get(pays, "EUR")
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": UA}) as c:
+            await c.post(base + "/cart/update.js", json={"currency": dev, "country": pays})
+            r = await c.get(f"{base}/products/{m.group(1)}.js?currency={dev}&country={pays}")
+            if r.status_code != 200: return {"bloque": r.status_code}
+            p = r.json()
+            panier = await c.get(base + "/cart.js")
+            devise = (panier.json() or {}).get("currency") if panier.status_code == 200 else None
+        return {"titre": p.get("title"), "devise": devise, "prix": (p.get("price") or 0) / 100, "prixBarre": (p.get("compare_at_price") or 0) / 100 or None,
                 "photos": ["https:" + x if x.startswith("//") else x for x in (p.get("images") or [])[:4]], "url": f"{u.scheme}://{u.netloc}/products/{m.group(1)}"}
     except Exception:
         return None
@@ -125,7 +133,7 @@ async def fiche_shopify(lien):
 # ---- Pertinence : une pub ne compte que si le produit est écrit dedans (titre, texte ou adresse de la fiche).
 # La recherche Meta « sans ordre » ramène aussi des pubs où les mots sont cachés (pubs catalogue, autres produits).
 import unicodedata
-VIDES = set("de du des la le les un une d l a au aux en et pour par sur avec sans the for of with and an to in on my your".split())
+VIDES = set("de du des la le les un une d l a au aux en et pour par sur avec sans the for of with and an to in on my your anti pro kit set new nouveau nouvelle best top premium".split())
 HORS_BOUTIQUE = re.compile(r"(^|\.)(leboncoin|amazon|ebay|etsy|aliexpress|temu|cdiscount|fnac|darty|vinted|wish|shein|walmart|target|bestbuy)\.|play\.google|apps\.apple|facebook\.com|instagram\.com|fb\.me|wa\.me|youtube|tiktok\.com")
 
 def norm(t):
@@ -213,7 +221,7 @@ async def pubs(d):
             liens = list(dict.fromkeys(a["lien"] for a in c["pubs"] if a["surProduit"] and a["lien"] and "/products/" in a["lien"]))[:3]
             premiere = None
             for l in liens:
-                f = await fiche_shopify(l)
+                f = await fiche_shopify(l, pays)
                 if not f or f.get("bloque"): continue
                 f["pertinente"] = score_texte(rac, (f.get("titre") or "") + " " + urlparse(f.get("url") or "").path.replace("-", " ")) >= 0.5
                 if f["pertinente"]: return f
