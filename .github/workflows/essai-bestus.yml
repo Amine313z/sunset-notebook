@@ -15,5 +15,6 @@ jobs:
       - run: python bestus.py "${{ inputs.niches }}"
         env:
           SANS_EUROPE: ${{ inputs.europe != 'oui' && '1' || '' }}
+          ANNUAIRE_ESSAI: annuaire_essai.json
       - uses: actions/upload-artifact@v4
         with: { name: bestus, path: bestus.json }

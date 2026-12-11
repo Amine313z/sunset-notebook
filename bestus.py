@@ -22,6 +22,17 @@ NICHES = {
     "jardin": ["garden tool", "outdoor solar light"],
     "sommeil": ["sleep pillow", "neck pillow", "sleep better"],
 }
+NICHES["mode"] = ["women accessories", "jewelry", "handbag"]
+# Mêmes niches lues en France (boutiques de Concurrents).
+NICHES_FR = {
+    "maison": ["rangement maison", "lampe led", "nettoyage maison"], "cuisine": ["ustensile cuisine", "gadget cuisine"],
+    "animaux": ["accessoire chien", "jouet chat"], "beaute": ["appareil visage", "brosse cheveux"], "sport": ["fitness maison", "correcteur posture"],
+    "voiture": ["accessoire voiture"], "bebe": ["accessoire bébé"], "gadgets": ["gadget utile"], "bureau": ["accessoire bureau", "accessoire gaming"],
+    "jardin": ["outil jardin", "lampe solaire"], "sommeil": ["oreiller", "coussin cervical"], "mode": ["bijoux femme", "sac à main"],
+}
+# Niche du robot -> niche de l'annuaire de Concurrents.
+ANNUAIRE = {"maison": "maison", "cuisine": "cuisine", "animaux": "animaux", "beaute": "beaute-outils", "sport": "sport-fitness", "voiture": "voiture",
+            "bebe": "bebe", "gadgets": "gadgets-tech", "bureau": "bureau-gaming", "jardin": "jardin", "sommeil": "maison", "mode": "mode-accessoires"}
 JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
 PAR_NICHE = 12           # produits gardés par niche
 EUROPE = ["FR", "DE", "ES", "IT"]
@@ -41,12 +52,12 @@ def nom_slug(slug):
     return " ".join(mots[:6])
 
 
-async def lire_niche(niche, mots):
+async def lire_niche(niche, mots, pays="US"):
     """Pubs US actives sur les mots de la niche (images et vidéos), gardées si elles tournent depuis JOURS_MIN jours."""
     brut = {}
     urls = []
     for m in mots:
-        base = f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={quote(m)}&search_type=keyword_unordered"
+        base = f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(m)}&search_type=keyword_unordered"
         urls += [base + "&media_type=all", base + "&media_type=video"]
     sem = asyncio.Semaphore(3)
     async def une(u):
@@ -60,6 +71,15 @@ async def lire_niche(niche, mots):
         g = groupes.setdefault(site + "|" + slug, {"cle": site + "|" + slug, "niche": niche, "site": site, "slug": slug,
                                                    "url": f"https://{site}/products/{slug}", "pubs": []})
         g["pubs"].append(a)
+    # Boutiques (pour Concurrents) : toute boutique dont une pub sur ces mots tourne depuis JOURS_MIN jours, produit de sa plus vieille pub.
+    bout = {}
+    for a in pubs:
+        site = moteur.site_de(a)
+        if not site or (a["jours"] or 0) < JOURS_MIN: continue
+        b = bout.setdefault(site, {"origine": "https://" + site, "niche": ANNUAIRE[niche], "pays": pays, "page": a["page"], "jours": 0, "nbPubs": 0})
+        b["nbPubs"] += 1
+        if (a["jours"] or 0) > b["jours"]:
+            b.update({"jours": a["jours"], "page": a["page"] or b["page"], "produit": {"titre": a["titre"], "image": a["image"], "url": a["lien"], "lienMeta": a["lienMeta"]}})
     out = []
     for g in groupes.values():
         l = sorted(g.pop("pubs"), key=lambda a: -(a["jours"] or 0))
@@ -75,7 +95,7 @@ async def lire_niche(niche, mots):
     for g in out:                      # 2 produits au plus par boutique (variété)
         parSite[g["site"]] = parSite.get(g["site"], 0) + 1
         if parSite[g["site"]] <= 2: garde.append(g)
-    return garde[:PAR_NICHE], len(pubs)
+    return garde[:PAR_NICHE], len(pubs), list(bout.values())
 
 
 def traduire(noms):
@@ -119,17 +139,48 @@ async def en_europe(p, trad, vref):
     return res
 
 
+async def annuaire(liste):
+    """Pubs actives des boutiques de l'ancien annuaire (recherche de leur adresse dans la bibliothèque, tous pays)."""
+    sem, out = asyncio.Semaphore(3), []
+    async def une(b):
+        brut = {}
+        hote = urlparse(b["origine"]).hostname.removeprefix("www.")
+        async with sem:
+            await moteur.lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered", brut)
+        l = [a for a in (moteur.propre(x) for x in brut.values()) if (moteur.site_de(a) or "").removeprefix("www.") == hote]
+        l.sort(key=lambda a: -(a["jours"] or 0))
+        r = {"origine": b["origine"], "niche": b["niche"], "pays": b.get("pays") or "", "page": l[0]["page"] if l else None,
+             "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": len(brut)}
+        if l: r["produit"] = {"titre": l[0]["titre"], "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
+        out.append(r)
+    await asyncio.gather(*(une(b) for b in liste))
+    return out
+
+
 async def main():
     niches = [n for n in (sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else NICHES) if n in NICHES]
     await moteur.demarrer()
     t0, tout, resume = time.time(), [], {}
+    boutiques = []
     for n in niches:
-        prods, lues = await lire_niche(n, NICHES[n])
-        resume[n] = {"pubsLues": lues, "produits": len(prods)}
-        tout += prods
-        print(f"{n:10} pubs lues {lues:4}  produits gardés {len(prods)}", flush=True)
+        prods, lues, bts = await lire_niche(n, NICHES[n], "US")
+        _, luesfr, btsfr = await lire_niche(n, NICHES_FR[n], "FR") if n in NICHES_FR else (None, 0, [])
+        resume[n] = {"pubsLues": lues + luesfr, "produits": len(prods), "boutiques": len(bts) + len(btsfr)}
+        tout += prods; boutiques += bts + btsfr
+        print(f"{n:10} pubs lues {lues:4}+{luesfr:4}  produits {len(prods):3}  boutiques US {len(bts):3} FR {len(btsfr):3}", flush=True)
+    # Ancien annuaire : 200 boutiques par nuit, les moins récemment vérifiées d'abord (liste donnée par le serveur).
+    liste = []
+    if URL and CLE and os.environ.get("ENVOYER"):
+        try:
+            async with httpx.AsyncClient(timeout=30) as c:
+                liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=200", headers=H)).json().get("boutiques") or []
+        except Exception: liste = []
+    elif os.environ.get("ANNUAIRE_ESSAI") and os.path.exists(os.environ["ANNUAIRE_ESSAI"]):
+        liste = json.load(open(os.environ["ANNUAIRE_ESSAI"], encoding="utf-8"))
+    verifiees = await annuaire(liste) if liste else []
+    print(f"annuaire : {len(verifiees)} boutiques vérifiées, {sum(1 for b in verifiees if b['nbPubs'])} avec des pubs actives", flush=True)
     if os.environ.get("SANS_EUROPE"):
-        json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
+        json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
         print(f"fini (sans Europe) : {len(tout)} produits, {round(time.time() - t0)} s", flush=True); return
     trads = traduire(sorted({p["nom"] for p in tout}))
     for p in tout:
@@ -137,11 +188,11 @@ async def main():
         vref = moteur.empreintes([img])[0] if img is not None else None
         p["europe"] = await en_europe(p, trads.get(p["nom"]) or {}, vref)
         p["absentEurope"] = all(v["memeProduit"] == 0 for v in p["europe"].values())
-    json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "temps": round(time.time() - t0)}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
+    json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees, "temps": round(time.time() - t0)}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
     print(f"fini : {len(tout)} produits, {sum(p['absentEurope'] for p in tout)} sans pub en Europe, {round(time.time() - t0)} s", flush=True)
     if URL and CLE and os.environ.get("ENVOYER"):
         async with httpx.AsyncClient(timeout=60) as c:
-            r = await c.post(URL + "/api/admin/bestus/rendre", json={"niches": list(resume), "produits": tout}, headers=H)
+            r = await c.post(URL + "/api/admin/bestus/rendre", json={"niches": list(resume), "produits": tout, "boutiques": boutiques + verifiees}, headers=H)
             print("envoi serveur :", r.status_code, flush=True)
 
 if __name__ == "__main__":
