@@ -49,9 +49,10 @@ def slug_de(lien):
 
 def titre_pub(a):
     """Titre de la pub ; les pubs catalogue ({{product.name}}) prennent le nom de la fiche produit."""
-    t = a.get("titre") or ""
-    if "{{" in t or not t.strip():
-        t = nom_slug(slug_de(a.get("lien")) or "").title()
+    # Nom de la fiche produit d'abord (le titre de la pub est souvent un slogan : « My Shower Was a Dribble! »).
+    t = nom_slug(slug_de(a.get("lien")) or "").title()
+    if not t.strip():
+        t = "" if "{{" in (a.get("titre") or "") else (a.get("titre") or "")
     return t[:120] or None
 
 
