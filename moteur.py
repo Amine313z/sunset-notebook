@@ -158,6 +158,12 @@ def pertinente(a, rac):
     txt = " ".join(x for x in [a.get("titre") or "", a.get("texte") or "", lien] if "{{" not in x)
     return score_texte(rac, txt) >= seuil(rac) - 1e-9
 
+def forte(a, rac):
+    """Le produit est au premier plan de la pub : titre, adresse de la fiche ou début du texte (pas un mot perdu plus bas)."""
+    lien = urlparse(a.get("lien") or "").path.replace("-", " ").replace("_", " ")
+    txt = " ".join(x for x in [a.get("titre") or "", lien, (a.get("texte") or "")[:220]] if "{{" not in x)
+    return score_texte(rac, txt) >= seuil(rac) - 1e-9
+
 def site_de(a):
     s = (a.get("site") or "").lower()
     return None if not s or HORS_BOUTIQUE.search(s) else s
@@ -229,6 +235,10 @@ async def pubs(d):
             return premiere
         fiches = await asyncio.gather(*(fiche_de(c) for c in concurrents))
         for c, f in zip(concurrents, fiches): c["fiche"] = f
+        # Une boutique ne reste que si le produit est au premier plan d'une de ses pubs, si sa fiche en parle,
+        # ou si au moins un quart de ses pubs portent dessus (sinon : un mot cité au passage, autre métier).
+        concurrents = [c for c in concurrents if any(forte(a, rac) for a in c["pubs"] if a["surProduit"])
+                       or (c.get("fiche") or {}).get("pertinente") or c["surLeProduit"] >= 0.25 * c["nbPubs"]]
         if ref is not None:
             vref = empreintes([ref])[0]
             for c in concurrents:
