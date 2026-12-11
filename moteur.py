@@ -122,6 +122,39 @@ async def fiche_shopify(lien):
         return None
 
 
+# ---- Pertinence : une pub ne compte que si le produit est écrit dedans (titre, texte ou adresse de la fiche).
+# La recherche Meta « sans ordre » ramène aussi des pubs où les mots sont cachés (pubs catalogue, autres produits).
+import unicodedata
+VIDES = set("de du des la le les un une d l a au aux en et pour par sur avec sans the for of with and an to in on my your".split())
+HORS_BOUTIQUE = re.compile(r"(^|\.)(leboncoin|amazon|ebay|etsy|aliexpress|temu|cdiscount|fnac|darty|vinted|wish|shein|walmart|target|bestbuy)\.|play\.google|apps\.apple|facebook\.com|instagram\.com|fb\.me|wa\.me|youtube|tiktok\.com")
+
+def norm(t):
+    t = unicodedata.normalize("NFD", str(t or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+def racines(q):
+    mots = [m for m in re.split(r"[^a-z0-9]+", norm(q)) if m and m not in VIDES and (len(m) >= 3 or m.isdigit())]
+    return [m[:5] if len(m) > 5 else m.rstrip("sx") or m for m in mots]
+
+def score_texte(rac, texte):
+    if not rac: return 0
+    t = " " + re.sub(r"[^a-z0-9]+", " ", norm(texte)) + " "
+    return sum(1 for r in rac if (" " + r) in t) / len(rac)
+
+def seuil(rac):
+    n = len(rac)
+    return 1.0 if n <= 2 else (n - 1) / n
+
+def pertinente(a, rac):
+    lien = urlparse(a.get("lien") or "").path.replace("-", " ").replace("_", " ")
+    txt = " ".join(x for x in [a.get("titre") or "", a.get("texte") or "", lien] if "{{" not in x)
+    return score_texte(rac, txt) >= seuil(rac) - 1e-9
+
+def site_de(a):
+    s = (a.get("site") or "").lower()
+    return None if not s or HORS_BOUTIQUE.search(s) else s
+
+
 class Demande:
     def __init__(self, q, pays="FR", image=None, concurrents=6):
         self.q, self.pays, self.image, self.concurrents = q, pays or "FR", image, concurrents or 6
@@ -138,30 +171,55 @@ async def pubs(d):
         variantes = ["&media_type=all&search_type=keyword_unordered", "&media_type=image&search_type=keyword_unordered",
                      "&media_type=video&search_type=keyword_unordered", "&media_type=all&search_type=keyword_exact_phrase"]
         await asyncio.gather(*(lire_page(base + v, brut) for v in variantes))
+        rac = racines(q)
         trouvees = [propre(a) for a in brut.values()]
+        for a in trouvees: a["surProduit"] = pertinente(a, rac)
+        lues = len(trouvees)
+        trouvees = [a for a in trouvees if a["surProduit"]]
         t1 = time.time()
-        # Concurrents : les pages qui font le plus de pubs sur ce produit, puis toutes leurs pubs actives.
+        # Concurrents : les pages (vraies boutiques) qui font le plus de pubs sur ce produit, puis toutes leurs pubs actives.
         compte = {}
         for a in trouvees:
-            if a["pageId"]: compte[a["pageId"]] = compte.get(a["pageId"], 0) + 1
-        ids = [i for i, _ in sorted(compte.items(), key=lambda x: -x[1])[: max(1, min(d.concurrents, 8))]]
+            if a["pageId"] and site_de(a): compte[a["pageId"]] = compte.get(a["pageId"], 0) + 1
+        ids = [i for i, _ in sorted(compte.items(), key=lambda x: -x[1])[: max(1, min(d.concurrents + 4, 12))]]
         parPage = {i: {} for i in ids}
         await asyncio.gather(*(lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=page&view_all_page_id={i}", parPage[i]) for i in ids))
         t2 = time.time()
         # Photo du membre : ressemblance avec l'image de chaque pub et de chaque fiche produit.
         ref = await charger_image(d.image) if d.image else None
-        concurrents = []
+        # Une boutique = un site : ses différentes pages Facebook sont réunies.
+        parSite = {}
         for i in ids:
-            l = [propre(a) for a in parPage[i].values()] or [a for a in trouvees if a["pageId"] == i]
-            site = next((a["site"] for a in l if a["site"]), None)
-            concurrents.append({"pageId": i, "page": l[0]["page"] if l else None, "site": site, "pubs": sorted(l, key=lambda a: -(a["jours"] or 0)),
-                                "nbPubs": len(l), "plusAncienne": max([a["jours"] or 0 for a in l] or [0]), "maxVersions": max([a["versions"] for a in l] or [1]),
-                                "surLeProduit": compte.get(i, 0)})
+            l = [propre(a) for a in parPage[i].values()] + [a for a in trouvees if a["pageId"] == i]
+            for a in l: a["surProduit"] = pertinente(a, rac)
+            site = next((site_de(a) for a in l if a["surProduit"] and site_de(a)), None) or next((site_de(a) for a in l if site_de(a)), None)
+            if not site: continue
+            g = parSite.setdefault(site, {"pageId": i, "page": next((a["page"] for a in l if a["page"]), None), "site": site, "pubs": {}, "pages": []})
+            g["pages"].append(i)
+            for a in l: g["pubs"].setdefault(a["id"], a)
+        concurrents = []
+        for g in parSite.values():
+            l = list(g["pubs"].values()); sur = [a for a in l if a["surProduit"]]
+            if not sur: continue
+            concurrents.append({"pageId": g["pageId"], "pages": g["pages"], "page": g["page"], "site": g["site"],
+                                "pubs": sorted(l, key=lambda a: (not a["surProduit"], -(a["jours"] or 0))),
+                                "nbPubs": len(l), "plusAncienne": max([a["jours"] or 0 for a in sur] or [0]), "maxVersions": max([a["versions"] for a in sur] or [1]),
+                                "surLeProduit": len(sur)})
+        concurrents.sort(key=lambda c: -c["surLeProduit"])
+        concurrents = concurrents[: max(1, min(d.concurrents + 2, 10))]
         # Fiche du produit cherché : d'abord le lien d'une pub trouvée sur ce produit, sinon une autre pub de la page.
-        def lien_fiche(c):
-            sur = [a for a in trouvees if a["pageId"] == c["pageId"]] + c["pubs"]
-            return next((a["lien"] for a in sur if a["lien"] and "/products/" in a["lien"]), "") or ""
-        fiches = await asyncio.gather(*(fiche_shopify(lien_fiche(c)) for c in concurrents))
+        # Fiche : liens des pubs sur le produit d'abord ; on garde la 1re fiche dont le titre parle du produit (3 essais).
+        async def fiche_de(c):
+            liens = list(dict.fromkeys(a["lien"] for a in c["pubs"] if a["surProduit"] and a["lien"] and "/products/" in a["lien"]))[:3]
+            premiere = None
+            for l in liens:
+                f = await fiche_shopify(l)
+                if not f or f.get("bloque"): continue
+                f["pertinente"] = score_texte(rac, (f.get("titre") or "") + " " + urlparse(f.get("url") or "").path.replace("-", " ")) >= 0.5
+                if f["pertinente"]: return f
+                premiere = premiere or f
+            return premiere
+        fiches = await asyncio.gather(*(fiche_de(c) for c in concurrents))
         for c, f in zip(concurrents, fiches): c["fiche"] = f
         if ref is not None:
             vref = empreintes([ref])[0]
@@ -171,8 +229,9 @@ async def pubs(d):
                 c["ressemblance"] = round(float(np.max(empreintes(imgs) @ vref)) * 100) if imgs else None
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))
         else:
-            concurrents.sort(key=lambda c: (-c["plusAncienne"] * min(c["maxVersions"], 5)))
-        res = {"q": q, "pays": pays, "pubsTrouvees": len(trouvees), "concurrents": concurrents,
+            concurrents.sort(key=lambda c: (-(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))
+        concurrents = concurrents[: max(1, min(d.concurrents, 8))]
+        res = {"q": q, "pays": pays, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": concurrents,
                "pubsProduit": sorted(trouvees, key=lambda a: -(a["jours"] or 0))[:60],
                "temps": {"recherche": round(t1 - t0, 1), "concurrents": round(t2 - t1, 1), "total": round(time.time() - t0, 1)}}
         CACHE[cle] = (time.time(), res)
