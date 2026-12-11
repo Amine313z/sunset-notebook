@@ -111,7 +111,7 @@ async def trouver(d):
             for i, s_ in best.items():
                 x = items[i]
                 x["clip"], x["dino"] = round(s_ * 100), round(bestd[i] * 100)
-                x["ressemblance"] = x["dino"]
+                x["ressemblance"] = round((x["clip"] + x["dino"]) / 2)   # CLIP (même type) + DINOv2 (même objet)
                 x["image"] = "https:" + x["image"] if (x.get("image") or "").startswith("//") else x.get("image")
                 x["lien"] = f"https://www.aliexpress.com/item/{x['id']}.html"
                 x.pop("photos", None)
