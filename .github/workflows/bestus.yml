@@ -1,0 +1,26 @@
+name: bestus
+# Chaque nuit : best-sellers US, boutiques de Concurrents tirées des pubs Meta, vérification de l'annuaire et remplacement des boutiques sans pub.
+on:
+  schedule: [{ cron: '0 2 * * *' }]
+  workflow_dispatch:
+    inputs:
+      annuaire: { description: "boutiques de l'annuaire à vérifier", default: '200' }
+concurrency: { group: bestus, cancel-in-progress: false }
+jobs:
+  b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - run: python bestus.py
+        env:
+          ENVOYER: '1'
+          ANNUAIRE_N: ${{ inputs.annuaire || '200' }}
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bestus, path: bestus.json }

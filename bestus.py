@@ -227,7 +227,7 @@ async def main():
     if URL and CLE and os.environ.get("ENVOYER"):
         try:
             async with httpx.AsyncClient(timeout=30) as c:
-                liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=200", headers=H)).json().get("boutiques") or []
+                liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=" + os.environ.get("ANNUAIRE_N", "200"), headers=H)).json().get("boutiques") or []
         except Exception: liste = []
     elif os.environ.get("ANNUAIRE_ESSAI") and os.path.exists(os.environ["ANNUAIRE_ESSAI"]):
         liste = json.load(open(os.environ["ANNUAIRE_ESSAI"], encoding="utf-8"))
