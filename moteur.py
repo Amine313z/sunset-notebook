@@ -145,8 +145,11 @@ async def fiche_shopify(lien, pays="FR"):
         if not m: return None
         base, dev = f"{u.scheme}://{u.netloc}", DEVISES.get(pays, "EUR")
         async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": UA}) as c:
-            await c.post(base + "/cart/update.js", json={"currency": dev, "country": pays})
-            r = await c.get(f"{base}/products/{m.group(1)}.js?currency={dev}&country={pays}")
+            if pays == "ALL":   # tous les pays : prix dans la devise de la boutique elle-même
+                r = await c.get(f"{base}/products/{m.group(1)}.js")
+            else:
+                await c.post(base + "/cart/update.js", json={"currency": dev, "country": pays})
+                r = await c.get(f"{base}/products/{m.group(1)}.js?currency={dev}&country={pays}")
             if r.status_code != 200: return {"bloque": r.status_code}
             p = r.json()
             panier = await c.get(base + "/cart.js")
@@ -155,6 +158,18 @@ async def fiche_shopify(lien, pays="FR"):
                 "photos": ["https:" + x if x.startswith("//") else x for x in (p.get("images") or [])[:4]], "url": f"{u.scheme}://{u.netloc}/products/{m.group(1)}"}
     except Exception:
         return None
+
+
+TLD_PAYS = {"fr": "FR", "be": "BE", "ch": "CH", "de": "DE", "at": "DE", "es": "ES", "it": "IT", "nl": "NL", "uk": "GB", "ca": "CA", "au": "AU", "nz": "NZ", "sg": "SG", "ph": "PH", "my": "MY", "jp": "JP", "kr": "KR", "pt": "PT", "pl": "PL", "se": "SE", "dk": "DK", "ie": "IE"}
+DEV_PAYS = {"USD": "US", "GBP": "GB", "CAD": "CA", "AUD": "AU", "CHF": "CH", "NZD": "NZ", "SGD": "SG", "PHP": "PH", "MYR": "MY", "JPY": "JP", "KRW": "KR", "SEK": "SE", "DKK": "DK", "PLN": "PL"}
+def pays_boutique(site, devise=None):
+    """Pays probable d'une boutique : fin de l'adresse (.fr, .co.uk…), sinon sa devise ; euros sans adresse nationale = « EU »."""
+    h = (urlparse(site if "//" in (site or "") else "https://" + (site or "")).hostname or "").lower()
+    fin = h.rsplit(".", 1)[-1] if "." in h else ""
+    if fin in TLD_PAYS: return TLD_PAYS[fin]
+    if devise in DEV_PAYS: return DEV_PAYS[devise]
+    if devise == "EUR": return "EU"
+    return None
 
 
 # ---- Pertinence : une pub ne compte que si le produit est écrit dedans (titre, texte ou adresse de la fiche).
@@ -269,7 +284,7 @@ async def pubs(d):
                                 "nbPubs": len(l), "plusAncienne": max([a["jours"] or 0 for a in sur] or [0]), "maxVersions": max([a["versions"] for a in sur] or [1]),
                                 "surLeProduit": len(sur)})
         concurrents.sort(key=lambda c: -c["surLeProduit"])
-        concurrents = concurrents[: max(1, min(d.concurrents + 2, 10))]
+        concurrents = concurrents[: (14 if pays == "ALL" else max(1, min(d.concurrents + 2, 10)))]
         # Fiche du produit cherché : d'abord le lien d'une pub trouvée sur ce produit, sinon une autre pub de la page.
         # Fiche : liens des pubs sur le produit d'abord ; on garde la 1re fiche dont le titre parle du produit (3 essais).
         async def fiche_de(c):
@@ -284,7 +299,8 @@ async def pubs(d):
                 premiere = premiere or f
             return premiere
         fiches = await asyncio.gather(*(fiche_de(c) for c in concurrents))
-        for c, f in zip(concurrents, fiches): c["fiche"] = f
+        for c, f in zip(concurrents, fiches):
+            c["fiche"] = f; c["pays"] = pays_boutique(c.get("site") or "", (f or {}).get("devise")) if pays == "ALL" else pays
         # Une boutique ne reste que si le produit est au premier plan d'une de ses pubs, si sa fiche en parle,
         # ou si au moins un quart de ses pubs portent dessus (sinon : un mot cité au passage, autre métier).
         concurrents = [c for c in concurrents if any(forte(a, rac) for a in c["pubs"] if a["surProduit"])
@@ -298,7 +314,7 @@ async def pubs(d):
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))
         else:
             concurrents.sort(key=lambda c: (-(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))
-        concurrents = concurrents[: max(1, min(d.concurrents, 8))]
+        concurrents = concurrents[: (12 if pays == "ALL" else max(1, min(d.concurrents, 8)))]
         # Portée UE des pubs candidates au classement best-sellers (sur le produit, 30 jours ou plus), 10 au plus.
         if pays in PAYS_UE:
             cand, vus = [], set()
