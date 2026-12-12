@@ -179,7 +179,8 @@ async def fiche_shopify(lien, pays="FR"):
             p = r.json()
             panier = await c.get(base + "/cart.js")
             devise = (panier.json() or {}).get("currency") if panier.status_code == 200 else None
-        return {"titre": p.get("title"), "devise": devise, "prix": (p.get("price") or 0) / 100, "prixBarre": (p.get("compare_at_price") or 0) / 100 or None,
+        import html as _h
+        return {"titre": _h.unescape(p.get("title") or "") or None, "devise": devise, "prix": (p.get("price") or 0) / 100, "prixBarre": (p.get("compare_at_price") or 0) / 100 or None,
                 "photos": ["https:" + x if x.startswith("//") else x for x in (p.get("images") or [])[:4]], "url": f"{u.scheme}://{u.netloc}/products/{m.group(1)}"}
     except Exception:
         return None
