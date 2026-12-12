@@ -236,7 +236,7 @@ class Demande:
 
 
 async def pubs(d):
-    q, pays = (d.q or "").strip()[:80], d.pays.upper()[:2]
+    q, pays = (d.q or "").strip()[:80], d.pays.upper()[:3]
     if not q: raise ValueError("Produit manquant")
     cle = (q.lower(), pays, (d.image or "")[:200], tuple(d.variantes))
     if cle in CACHE and time.time() - CACHE[cle][0] < 86400: return {**CACHE[cle][1], "memoire": True}
