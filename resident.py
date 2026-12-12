@@ -1,38 +1,20 @@
 """Robot résident : prend les demandes en attente, les traite, renvoie le résultat. Tourne ~5 h 45."""
 import asyncio, os, time, traceback
 import httpx
-import moteur, fournisseur
+import moteur, fournisseur, noms
 
 URL, CLE = os.environ["SERVEUR_URL"].rstrip("/"), os.environ["SERVEUR_CLE"]
 H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
 FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 
-_TRAD = {}
-LANGUE_PAYS = {"FR": "fr", "BE": "fr", "CH": "fr", "DE": "de", "ES": "es", "IT": "it", "NL": "nl"}
-def en_anglais(q, pays="FR"):
-    """Nom du produit traduit en anglais (Opus-MT, Helsinki-NLP, CC BY 4.0, gratuit)."""
-    try:
-        code = LANGUE_PAYS.get(pays, "fr"); nom = f"Helsinki-NLP/opus-mt-{code}-en"
-        if nom not in _TRAD:
-            from transformers import MarianMTModel, MarianTokenizer
-            _TRAD[nom] = (MarianTokenizer.from_pretrained(nom), MarianMTModel.from_pretrained(nom).eval())
-        tok, mod = _TRAD[nom]
-        import torch
-        with torch.no_grad():
-            out = mod.generate(**tok([q], return_tensors="pt", truncation=True), max_new_tokens=16)
-        t = tok.decode(out[0], skip_special_tokens=True).strip().strip(".").lower()
-        return t if 3 <= len(t) <= 50 and t != q.lower() else None
-    except Exception as e:
-        print("traduction :", type(e).__name__, flush=True); return None
-
-
 async def traiter(c, dem):
     try:
-        var = [v for v in (dem.get("variantes") or []) if v][:3]
-        if len(var) < 3 and (dem.get("pays") or "FR") not in ("US", "GB", "CA", "AU"):
-            t = await asyncio.to_thread(en_anglais, dem.get("q") or "", dem.get("pays") or "FR")
-            if t and t not in [v.lower() for v in var]: var.append(t)
+        # Autres noms (faute corrigée, nom anglais, nom proche) : noms.py, gratuit et sans quota.
+        var = [v for v in (dem.get("variantes") or []) if v]
+        try: var += await asyncio.to_thread(noms.autres_noms, dem.get("q") or "", dem.get("pays") or "FR")
+        except Exception as e: print("noms :", type(e).__name__, flush=True)
+        var = list(dict.fromkeys(v.lower() for v in var))[:3]
         res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), var[:3]))
         corps = {"id": dem["id"], "resultat": res}
     except Exception as e:

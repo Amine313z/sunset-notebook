@@ -46,7 +46,52 @@ def par_photo(image, pays="FR"):
     j = _json(pro.batch_decode(out[:, x["input_ids"].shape[1]:], skip_special_tokens=True)[0])
     return _propres([j.get("nom"), j.get("anglais")], "")
 
+HL = {"FR": "fr", "BE": "fr", "CH": "fr", "CA": "fr", "DE": "de", "ES": "es", "IT": "it", "NL": "nl"}
+def suggestions(q, pays="FR"):
+    """Suggestions de recherche publiques de Google (une demande, corrige les fautes de frappe)."""
+    import urllib.request, urllib.parse
+    hl = HL.get(pays, "en")
+    u = "https://suggestqueries.google.com/complete/search?client=firefox&hl=" + hl + "&q=" + urllib.parse.quote(q)
+    raw = urllib.request.urlopen(urllib.request.Request(u, headers={"user-agent": "Mozilla/5.0"}), timeout=8).read()
+    try: l = json.loads(raw.decode("utf-8"))[1]
+    except UnicodeDecodeError: l = json.loads(raw.decode("latin-1"))[1]
+    pas = re.compile(r"\b(amazon|ikea|gifi|decathlon|pharmacie|avis|action|lidl|leclerc|carrefour|aliexpress|temu|shein|prix|pas cher|leroy|castorama|darty|fnac|cdiscount|auchan|intermarche|boulanger|primark|zara|walmart|target|ebay|wish|reddit|youtube|tiktok|notice|comment|mode d.emploi|danger|test)\b")
+    return [str(x).lower() for x in l if not pas.search(str(x).lower())]
+
+def meilleure_suggestion(q, l):
+    """La suggestion la plus courte qui reprend tous les mots (corrigés) : « coorecteur de posture » → « correcteur de posture »."""
+    import difflib
+    mots = [w for w in re.findall(r"\w+", q.lower()) if len(w) > 2]
+    def proche(s):
+        ws = re.findall(r"\w+", s)
+        return all(any(difflib.SequenceMatcher(None, m, w).ratio() >= 0.75 for w in ws) for m in mots)
+    bons = [s for s in l if proche(s)]
+    return min(bons, key=len) if bons else None
+
+def traduire_en(t, pays="FR"):
+    import torch
+    from transformers import MarianMTModel, MarianTokenizer
+    code = {"DE": "de", "ES": "es", "IT": "it", "NL": "nl"}.get(pays, "fr"); nom = f"Helsinki-NLP/opus-mt-{code}-en"
+    if nom not in _M: _M[nom] = (MarianTokenizer.from_pretrained(nom), MarianMTModel.from_pretrained(nom).eval())
+    tok, mod = _M[nom]
+    with torch.no_grad(): out = mod.generate(**tok([t], return_tensors="pt", truncation=True), max_new_tokens=16)
+    return tok.decode(out[0], skip_special_tokens=True).strip().strip(".").lower()
+
 def autres_noms(q, pays="FR", image=None):
+    """Nom corrigé (suggestions Google) + nom anglais (Opus-MT) + une 2e suggestion proche. Gratuit, rapide, sans quota."""
+    noms, base = [], q
+    try:
+        l = suggestions(q, pays); c = meilleure_suggestion(q, l)
+        if c: noms.append(c); base = c
+        autre = [s for s in l if s != c and meilleure_suggestion(base, [s])]
+        if autre: noms.append(min(autre, key=len))
+    except Exception as e: print("noms suggestions :", type(e).__name__, flush=True)
+    if pays not in ("US", "GB", "CA", "AU"):
+        try: noms.insert(1 if noms else 0, traduire_en(base, pays))
+        except Exception as e: print("noms traduction :", type(e).__name__, flush=True)
+    return _propres(noms, q)[:3]
+
+def autres_noms_ia(q, pays="FR", image=None):
     noms = []
     if image:
         try: noms += par_photo(image, pays)
@@ -57,9 +102,6 @@ def autres_noms(q, pays="FR", image=None):
 
 if __name__ == "__main__":
     import sys, urllib.request
-    for q in ["coorecteur de posture", "brosse anti-poils", "lampe couché de soleil", "bouteil isotherme", "tapis de yoga"]:
+    for q in ["coorecteur de posture", "brosse anti-poils", "lampe couché de soleil", "bouteil isotherme", "tapis de yoga", "gourde isotherme", "masseur cervical", "ceinture abdo electrique"]:
         t = time.time(); print(q, "->", autres_noms(q), f"{time.time()-t:.1f} s", flush=True)
-    raw = urllib.request.urlopen(urllib.request.Request("https://boutiqueeur.com/products/pet-brush-1.js", headers={"user-agent": "Mozilla/5.0"})).read()
-    src = json.loads(raw)["featured_image"]; src = ("https:" + src) if src.startswith("//") else src
-    b = urllib.request.urlopen(urllib.request.Request(src + "&width=500", headers={"user-agent": "Mozilla/5.0"})).read()
-    t = time.time(); print("photo brosse ->", autres_noms("produit", "FR", "data:image/jpeg;base64," + base64.b64encode(b).decode()), f"{time.time()-t:.1f} s", flush=True)
+
