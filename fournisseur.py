@@ -100,10 +100,10 @@ async def trouver(d):
     res = {"q": q, "pays": pays, "bloque": bloque, "lus": len(items), "produits": []}
     refs = [x for x in await asyncio.gather(*(moteur.charger_image(s) for s in refs_src)) if x is not None]
     if items and refs:
-        items = items[:110]
+        items = items[:70]   # 13/12/2026 : 70 produits × 2 photos au lieu de 110 × 3 (deux fois plus rapide, les bons sont en tête des résultats)
         # Chaque photo du concurrent contre chaque photo du produit AliExpress (4 au plus) : on garde la meilleure paire.
         # Une seule photo (souvent une image avec du texte) classe mal ; plusieurs photos retrouvent le même produit.
-        srcs = [(i, lien_image(u)) for i, x in enumerate(items) for u in (x.get("photos") or [x.get("image")])[:3] if u]
+        srcs = [(i, lien_image(u)) for i, x in enumerate(items) for u in (x.get("photos") or [x.get("image")])[:2] if u]
         imgs = await asyncio.gather(*(moteur.charger_image(u) for _, u in srcs))
         ok = [(i, im) for (i, _), im in zip(srcs, imgs) if im is not None]
         if ok:
