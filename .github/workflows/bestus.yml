@@ -16,7 +16,10 @@ jobs:
         with: { python-version: '3.12', cache: pip }
       - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
       - uses: actions/cache/restore@v4
-        with: { path: verif_cache.json, key: verif-${{ github.run_id }}, restore-keys: verif- }
+        with:
+          path: verif_cache.json
+          key: verif-${{ github.run_id }}
+          restore-keys: verif-
       - run: python bestus.py
         env:
           ENVOYER: '1'
@@ -25,7 +28,9 @@ jobs:
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
       - uses: actions/cache/save@v4
         if: always() && hashFiles('verif_cache.json') != ''
-        with: { path: verif_cache.json, key: verif-${{ github.run_id }} }
+        with:
+          path: verif_cache.json
+          key: verif-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: bestus, path: bestus.json }
