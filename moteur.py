@@ -414,11 +414,19 @@ async def pubs(d):
                        or (c.get("fiche") or {}).get("pertinente") or c["surLeProduit"] >= 0.25 * c["nbPubs"]]
         if ref is not None:
             vref = empreintes([ref])[0]
-            for c in concurrents:
-                # Toutes les pubs sur le produit (30 au plus) + la fiche : la photo du produit seul est souvent dans une pub du milieu.
-                srcs = list(dict.fromkeys([a["image"] for a in c["pubs"] if a["image"] and a["surProduit"]][:30] + ((c["fiche"] or {}).get("photos") or []) + [a["image"] for a in c["pubs"][:6] if a["image"]]))
-                imgs = [x for x in await asyncio.gather(*(charger_image(s) for s in srcs)) if x is not None]
-                c["ressemblance"] = round(float(np.max(empreintes(imgs) @ vref)) * 100) if imgs else None
+            # Toutes les pubs sur le produit (20 au plus) + la fiche : la photo du produit seul est souvent dans une pub du milieu.
+            # 13/12/2026 : toutes les boutiques en même temps, puis un seul calcul groupé (au lieu d'une boutique après l'autre).
+            listes = [list(dict.fromkeys([a["image"] for a in c["pubs"] if a["image"] and a["surProduit"]][:20] + ((c["fiche"] or {}).get("photos") or [])[:3] + [a["image"] for a in c["pubs"][:4] if a["image"]])) for c in concurrents]
+            plat = [(k, u) for k, l in enumerate(listes) for u in l]
+            ims = await asyncio.gather(*(charger_image(u) for _, u in plat))
+            ok = [(k, im) for (k, _), im in zip(plat, ims) if im is not None]
+            meil = {}
+            for j in range(0, len(ok), 64):
+                bloc = ok[j:j + 64]
+                sc = empreintes([im for _, im in bloc]) @ vref
+                for (k, _), v in zip(bloc, sc): meil[k] = max(meil.get(k, -1), float(v))
+            for k, c in enumerate(concurrents):
+                c["ressemblance"] = round(meil[k] * 100) if k in meil else None
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))
         else:
             concurrents.sort(key=lambda c: (-(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))
