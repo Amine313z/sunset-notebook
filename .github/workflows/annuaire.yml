@@ -1,0 +1,23 @@
+name: annuaire
+# Toutes les 4 h : pubs Meta de 120 boutiques de l'annuaire (rythme lent, sous le seuil où Meta bloque). Pas à 2 h (passage de nuit).
+on:
+  schedule: [{ cron: '30 5,9,13,17,21 * * *' }]
+  workflow_dispatch:
+    inputs:
+      n: { description: 'boutiques à vérifier', default: '120' }
+concurrency: { group: bestus, cancel-in-progress: false }
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - run: python bestus.py
+        env:
+          SEULEMENT_ANNUAIRE: '1'
+          ANNUAIRE_N: ${{ inputs.n || '120' }}
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}

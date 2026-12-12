@@ -280,6 +280,16 @@ async def remplacer(verifiees, boutiques):
 async def main():
     niches = [n for n in (sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else NICHES) if n in NICHES]
     await moteur.demarrer()
+    if os.environ.get("SEULEMENT_ANNUAIRE"):  # vérification de l'annuaire seule (toutes les 4 h, rythme lent)
+        async with httpx.AsyncClient(timeout=60) as c:
+            liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=" + os.environ.get("ANNUAIRE_N", "120"), headers=H)).json().get("boutiques") or []
+        v = await annuaire(liste)
+        print(f"annuaire : {len(v)} vérifiées, {sum(1 for b in v if b['nbPubs'] > 0)} avec pubs, {sum(1 for b in v if b['nbPubs'] == 0)} sans pub, "
+              f"{sum(1 for b in v if b['nbPubs'] < 0)} pas lisibles", flush=True)
+        async with httpx.AsyncClient(timeout=120) as c:
+            r = await c.post(URL + "/api/admin/bestus/rendre", json={"niches": [], "produits": [], "boutiques": v}, headers=H)
+            print("envoi serveur :", r.status_code, flush=True)
+        return
     t0, tout, resume = time.time(), [], {}
     boutiques = []
     # Mots des niches traduits en allemand, espagnol, italien (Opus-MT, gratuit) pour lire les pubs de ces pays.
