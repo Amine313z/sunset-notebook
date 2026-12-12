@@ -8,4 +8,4 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12', cache: pip }
       - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-      - run: SERVEUR_URL=x SERVEUR_CLE=x python -c "import resident as r; [print(q, '->', r.en_anglais(q)) for q in ['coorecteur de posture','correcteur de posture','brosse anti-poils','lampe couché de soleil','Haltungskorrektor','bouteille isotherme']]"
+      - run: SERVEUR_URL=x SERVEUR_CLE=x python -c "import resident as r; [print(q, '->', r.en_anglais(q)) for q in ['coorecteur de posture','correcteur de posture','brosse anti-poils','lampe couché de soleil','bouteille isotherme','correcteur posture dos']]"

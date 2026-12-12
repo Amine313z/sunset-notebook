@@ -9,16 +9,19 @@ FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 
 _TRAD = {}
-def en_anglais(q):
-    """Nom du produit traduit en anglais (Opus-MT mul-en, Helsinki-NLP, CC BY 4.0, gratuit) : marche aussi avec une faute de frappe."""
+LANGUE_PAYS = {"FR": "fr", "BE": "fr", "CH": "fr", "DE": "de", "ES": "es", "IT": "it", "NL": "nl"}
+def en_anglais(q, pays="FR"):
+    """Nom du produit traduit en anglais (Opus-MT, Helsinki-NLP, CC BY 4.0, gratuit)."""
     try:
-        if "m" not in _TRAD:
+        code = LANGUE_PAYS.get(pays, "fr"); nom = f"Helsinki-NLP/opus-mt-{code}-en"
+        if nom not in _TRAD:
             from transformers import MarianMTModel, MarianTokenizer
-            _TRAD["t"] = MarianTokenizer.from_pretrained("Helsinki-NLP/opus-mt-mul-en"); _TRAD["m"] = MarianMTModel.from_pretrained("Helsinki-NLP/opus-mt-mul-en").eval()
+            _TRAD[nom] = (MarianTokenizer.from_pretrained(nom), MarianMTModel.from_pretrained(nom).eval())
+        tok, mod = _TRAD[nom]
         import torch
         with torch.no_grad():
-            out = _TRAD["m"].generate(**_TRAD["t"]([q], return_tensors="pt", truncation=True), max_new_tokens=16)
-        t = _TRAD["t"].decode(out[0], skip_special_tokens=True).strip().strip(".").lower()
+            out = mod.generate(**tok([q], return_tensors="pt", truncation=True), max_new_tokens=16)
+        t = tok.decode(out[0], skip_special_tokens=True).strip().strip(".").lower()
         return t if 3 <= len(t) <= 50 and t != q.lower() else None
     except Exception as e:
         print("traduction :", type(e).__name__, flush=True); return None
@@ -28,7 +31,7 @@ async def traiter(c, dem):
     try:
         var = [v for v in (dem.get("variantes") or []) if v][:3]
         if len(var) < 3 and (dem.get("pays") or "FR") not in ("US", "GB", "CA", "AU"):
-            t = await asyncio.to_thread(en_anglais, dem.get("q") or "")
+            t = await asyncio.to_thread(en_anglais, dem.get("q") or "", dem.get("pays") or "FR")
             if t and t not in [v.lower() for v in var]: var.append(t)
         res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), var[:3]))
         corps = {"id": dem["id"], "resultat": res}
