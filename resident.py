@@ -8,9 +8,29 @@ H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
 FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 
+_TRAD = {}
+def en_anglais(q):
+    """Nom du produit traduit en anglais (Opus-MT mul-en, Helsinki-NLP, CC BY 4.0, gratuit) : marche aussi avec une faute de frappe."""
+    try:
+        if "m" not in _TRAD:
+            from transformers import MarianMTModel, MarianTokenizer
+            _TRAD["t"] = MarianTokenizer.from_pretrained("Helsinki-NLP/opus-mt-mul-en"); _TRAD["m"] = MarianMTModel.from_pretrained("Helsinki-NLP/opus-mt-mul-en").eval()
+        import torch
+        with torch.no_grad():
+            out = _TRAD["m"].generate(**_TRAD["t"]([q], return_tensors="pt", truncation=True), max_new_tokens=16)
+        t = _TRAD["t"].decode(out[0], skip_special_tokens=True).strip().strip(".").lower()
+        return t if 3 <= len(t) <= 50 and t != q.lower() else None
+    except Exception as e:
+        print("traduction :", type(e).__name__, flush=True); return None
+
+
 async def traiter(c, dem):
     try:
-        res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), dem.get("variantes")))
+        var = [v for v in (dem.get("variantes") or []) if v][:3]
+        if len(var) < 3 and (dem.get("pays") or "FR") not in ("US", "GB", "CA", "AU"):
+            t = await asyncio.to_thread(en_anglais, dem.get("q") or "")
+            if t and t not in [v.lower() for v in var]: var.append(t)
+        res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), var[:3]))
         corps = {"id": dem["id"], "resultat": res}
     except Exception as e:
         print("erreur :", type(e).__name__, flush=True); corps = {"id": dem["id"], "erreur": str(e)[:300]}
