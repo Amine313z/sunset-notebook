@@ -160,6 +160,51 @@ async def fiche_shopify(lien, pays="FR"):
         return None
 
 
+async def fiche_page(lien):
+    """13/12/2026 : fiche de n'importe quelle boutique (Shopify, WooCommerce, Wix, YouCan, page de vente…) :
+    lecture publique de la page, données produit standard (schema.org Product, balises og:/product:). Si la page refuse, on s'arrête."""
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": UA, "Accept-Language": "fr,en;q=0.8"}) as c:
+            r = await c.get(lien)
+        if r.status_code != 200 or "html" not in r.headers.get("content-type", ""): return {"bloque": r.status_code}
+        h = r.text[:1_500_000]
+        titre = prix = devise = None; photos = []
+        for bloc in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', h, re.S | re.I):
+            try: d = json.loads(bloc.strip())
+            except Exception: continue
+            pile = d if isinstance(d, list) else [d]
+            while pile:
+                x = pile.pop(0)
+                if isinstance(x, dict):
+                    if "@graph" in x: pile += x["@graph"] if isinstance(x["@graph"], list) else [x["@graph"]]
+                    t = x.get("@type"); t = t if isinstance(t, list) else [t]
+                    if "Product" in t:
+                        titre = titre or x.get("name")
+                        im = x.get("image"); im = im if isinstance(im, list) else [im]
+                        photos += [(i.get("url") if isinstance(i, dict) else i) for i in im if i]
+                        o = x.get("offers"); o = (o[0] if isinstance(o, list) and o else o) or {}
+                        if isinstance(o, dict):
+                            prix = prix or o.get("price") or o.get("lowPrice"); devise = devise or o.get("priceCurrency")
+        def meta(k):
+            m = re.search(r'<meta[^>]+(?:property|name)=["\']' + re.escape(k) + r'["\'][^>]*content=["\']([^"\']+)', h, re.I) or \
+                re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']' + re.escape(k) + r'["\']', h, re.I)
+            return m.group(1) if m else None
+        titre = titre or meta("og:title")
+        prix = prix or meta("product:price:amount") or meta("og:price:amount")
+        devise = devise or meta("product:price:currency") or meta("og:price:currency")
+        if meta("og:image"): photos.append(meta("og:image"))
+        photos = list(dict.fromkeys(("https:" + x if str(x).startswith("//") else str(x)) for x in photos if x))[:4]
+        try: prix = float(str(prix).replace(",", ".")) if prix not in (None, "") else None
+        except ValueError: prix = None
+        if titre and str(titre).startswith("http"): titre = None
+        if prix and devise in ("TND", "KWD", "BHD", "OMR") and prix >= 1000: prix = prix / 1000   # prix en millimes
+        if not (titre or photos): return None
+        import html as _h
+        return {"titre": _h.unescape(titre or "").strip() or None, "devise": devise, "prix": prix, "prixBarre": None, "photos": photos, "url": str(r.url), "page": True}
+    except Exception:
+        return None
+
+
 PAS_BOUTIQUE = re.compile(r"(^|\.)(whatsapp\.com|wa\.me|m\.me|messenger\.com|facebook\.com|instagram\.com|fb\.me|tiktok\.com|youtube\.com|linktr\.ee|t\.me|bit\.ly)$")
 TLD_PAYS = {"quebec": "CA", "in": "IN", "ma": "MA", "pk": "PK", "bd": "BD", "tn": "TN", "dz": "DZ", "ae": "AE", "sa": "SA", "eg": "EG", "br": "BR", "mx": "MX", "za": "ZA", "ng": "NG", "fr": "FR", "be": "BE", "ch": "CH", "de": "DE", "at": "DE", "es": "ES", "it": "IT", "nl": "NL", "uk": "GB", "ca": "CA", "au": "AU", "nz": "NZ", "sg": "SG", "ph": "PH", "my": "MY", "jp": "JP", "kr": "KR", "pt": "PT", "pl": "PL", "se": "SE", "dk": "DK", "ie": "IE"}
 DEV_PAYS = {"INR": "IN", "MAD": "MA", "PKR": "PK", "BDT": "BD", "TND": "TN", "DZD": "DZ", "AED": "AE", "SAR": "SA", "EGP": "EG", "BRL": "BR", "MXN": "MX", "ZAR": "ZA", "NGN": "NG", "USD": "US", "GBP": "GB", "CAD": "CA", "AUD": "AU", "CHF": "CH", "NZD": "NZ", "SGD": "SG", "PHP": "PH", "MYR": "MY", "JPY": "JP", "KRW": "KR", "SEK": "SE", "DKK": "DK", "PLN": "PL"}
@@ -297,10 +342,12 @@ async def pubs(d):
         # Fiche du produit cherché : d'abord le lien d'une pub trouvée sur ce produit, sinon une autre pub de la page.
         # Fiche : liens des pubs sur le produit d'abord ; on garde la 1re fiche dont le titre parle du produit (3 essais).
         async def fiche_de(c):
-            liens = list(dict.fromkeys(a["lien"] for a in c["pubs"] if a["surProduit"] and a["lien"] and "/products/" in a["lien"]))[:3]
+            liens = list(dict.fromkeys(a["lien"] for a in c["pubs"] if a["surProduit"] and a["lien"] and not PAS_BOUTIQUE.search(urlparse(a["lien"]).netloc)))
+            liens = (sorted(liens, key=lambda l: "/products/" not in l))[:3]
             premiere = None
             for l in liens:
-                f = await fiche_shopify(l, pays)
+                f = await fiche_shopify(l, pays) if "/products/" in l else None
+                if not f or f.get("bloque"): f = await fiche_page(l)   # hors Shopify, ou fiche .js refusée
                 if not f or f.get("bloque"): continue
                 tf = (f.get("titre") or "") + " " + urlparse(f.get("url") or "").path.replace("-", " ")
                 f["pertinente"] = any(en_bloc(r, f.get("titre") or "") or en_bloc(r, urlparse(f.get("url") or "").path.replace("-", " ")) for r in rac if r)
@@ -318,7 +365,8 @@ async def pubs(d):
         if ref is not None:
             vref = empreintes([ref])[0]
             for c in concurrents:
-                srcs = [a["image"] for a in c["pubs"][:12] if a["image"]] + ((c["fiche"] or {}).get("photos") or [])
+                # Toutes les pubs sur le produit (30 au plus) + la fiche : la photo du produit seul est souvent dans une pub du milieu.
+                srcs = list(dict.fromkeys([a["image"] for a in c["pubs"] if a["image"] and a["surProduit"]][:30] + ((c["fiche"] or {}).get("photos") or []) + [a["image"] for a in c["pubs"][:6] if a["image"]]))
                 imgs = [x for x in await asyncio.gather(*(charger_image(s) for s in srcs)) if x is not None]
                 c["ressemblance"] = round(float(np.max(empreintes(imgs) @ vref)) * 100) if imgs else None
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))

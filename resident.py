@@ -12,7 +12,7 @@ async def traiter(c, dem):
     try:
         # Autres noms (faute corrigée, nom anglais, nom proche) : noms.py, gratuit et sans quota.
         var = [v for v in (dem.get("variantes") or []) if v]
-        try: var += await asyncio.to_thread(noms.autres_noms, dem.get("q") or "", "FR" if (dem.get("pays") or "ALL") == "ALL" else dem.get("pays"))
+        try: var = await asyncio.to_thread(noms.autres_noms, dem.get("q") or "", "FR" if (dem.get("pays") or "ALL") == "ALL" else dem.get("pays"), None, var[0] if var else None)
         except Exception as e: print("noms :", type(e).__name__, flush=True)
         var = list(dict.fromkeys(v.lower() for v in var))[:3]
         res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), var[:3]))

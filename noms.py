@@ -93,7 +93,7 @@ def traduire_opus(t, pays="FR"):
     with torch.no_grad(): out = mod.generate(**tok([t], return_tensors="pt", truncation=True), max_new_tokens=16)
     return tok.decode(out[0], skip_special_tokens=True).strip().strip(".").lower()
 
-def autres_noms(q, pays="FR", image=None):
+def autres_noms(q, pays="FR", image=None, en=None):
     """Nom corrigé (suggestions Google) + nom anglais (Opus-MT) + une 2e suggestion proche. Gratuit, rapide, sans quota."""
     noms, base = [], q
     try:
@@ -105,7 +105,7 @@ def autres_noms(q, pays="FR", image=None):
     # Toujours le nom anglais (le membre tape en français même quand il cherche aux USA) ; un texte déjà anglais revient identique et est écarté.
     if True:
         try:
-            en = traduire_en(base, pays); noms.insert(1 if noms else 0, en)
+            en = en or traduire_en(base, pays); noms.insert(1 if noms else 0, en)   # en : traduit par le serveur Monark (Google ne répond pas toujours au robot)
             # Le nom que les Américains tapent vraiment (suggestions Google en anglais), s'il diffère.
             try:
                 w = en.split(); essais = [en] + ([w[0] + " " + w[-1]] if len(w) >= 3 else [])
