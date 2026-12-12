@@ -90,4 +90,5 @@ async def main():
         if taches: await asyncio.wait(taches, timeout=120)
         await asyncio.wait([fourn], timeout=90)
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
