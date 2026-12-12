@@ -81,12 +81,13 @@ def autres_noms(q, pays="FR", image=None):
     """Nom corrigé (suggestions Google) + nom anglais (Opus-MT) + une 2e suggestion proche. Gratuit, rapide, sans quota."""
     noms, base = [], q
     try:
-        l = suggestions(q, pays); c = meilleure_suggestion(q, l)
+        l = suggestions(q, "FR" if pays in ("US", "GB", "CA", "AU", "ALL") else pays); c = meilleure_suggestion(q, l)
         if c: noms.append(c); base = c
         autre = [s for s in l if s != c and meilleure_suggestion(base, [s])]
         if autre: noms.append(min(autre, key=len))
     except Exception as e: print("noms suggestions :", type(e).__name__, flush=True)
-    if pays not in ("US", "GB", "CA", "AU"):
+    # Toujours le nom anglais (le membre tape en français même quand il cherche aux USA) ; un texte déjà anglais revient identique et est écarté.
+    if True:
         try: noms.insert(1 if noms else 0, traduire_en(base, pays))
         except Exception as e: print("noms traduction :", type(e).__name__, flush=True)
     return _propres(noms, q)[:3]
