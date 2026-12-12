@@ -96,7 +96,7 @@ def creative(a):
     """Une pub pour la galerie « Ses créatives » : visuel, texte complet, titre, durée, produit."""
     return {"image": a.get("image"), "video": bool(a.get("video")), "texte": (a.get("texte") or "")[:600], "titre": (a.get("titre") or "")[:120],
             "jours": a.get("jours") or 0, "debut": a.get("debut"), "versions": a.get("versions") or 1, "bouton": a.get("bouton"),
-            "lien": a.get("lien"), "lienMeta": a.get("lienMeta")}
+            "lien": a.get("lien"), "lienMeta": a.get("lienMeta"), "id": a.get("id"), "videoUrl": a.get("videoUrl")}
 
 
 def garder_pubs(liste, nouvelle):
@@ -157,7 +157,7 @@ async def lire_niche(niche, mots, pays="US"):
         a0 = l[0]
         g.update({"page": a0["page"], "titrePub": titre_pub(a0), "texte": (a0["texte"] or "")[:300], "image": a0["image"], "video": any(a["video"] for a in l),
                   "jours": a0["jours"], "debut": a0["debut"], "nbPubs": len(l), "versions": max(a["versions"] for a in l),
-                  "lienMeta": a0["lienMeta"], "nom": nom_slug(g["slug"])})
+                  "lienMeta": a0["lienMeta"], "videoUrl": a0.get("videoUrl"), "nom": nom_slug(g["slug"])})
         # Classement (choix Monark, à valider) : ancienneté de la plus vieille pub, puis nombre de pubs et de versions.
         g["score"] = round(g["jours"] * (1 + min(g["nbPubs"], 6) / 6) * (1 + min(g["versions"], 6) / 12))
         if g["image"] and g["nom"]: out.append(g)
