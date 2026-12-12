@@ -76,6 +76,12 @@ async def trouver(d):
     La provenance et le délai annoncé sont lus dans le navigateur du membre (Shopify refuse les robots)."""
     q, pays = (d.get("q") or d.get("titre") or "").strip()[:130], (d.get("pays") or "FR").upper()[:2]
     requetes = [x.strip() for x in q.split("|") if x.strip()][:2] or [q]
+    # Mots en français (mot cherché par le membre, fiche française) : traduits en anglais pour AliExpress (Opus-MT, gratuit).
+    try:
+        import noms
+        requetes = list(dict.fromkeys(noms.traduire_en(x, "FR") if re.search(r"[àâçéèêëîïôûùüÿœ]|\b(de|du|des|le|la|les|pour|avec|sans)\b", x.lower()) else x for x in requetes))
+    except Exception as e:
+        print("traduction fournisseur :", type(e).__name__, flush=True)
     refs_src = list(dict.fromkeys([x for x in ([d.get("image")] + list(d.get("photos") or [])) if x]))[:5]
     cle = (q.lower(), pays, tuple(refs_src))
     if cle in CACHE and time.time() - CACHE[cle][0] < 86400: return CACHE[cle][1]
