@@ -449,7 +449,11 @@ async def pubs(d):
             await noter_photos(concurrents, ref)
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))
         else:
-            concurrents.sort(key=lambda c: (-(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))
+            # 13/12/2026 : ce qui marche d'abord (même règle que Monark), pour que les 20 gardés soient des preuves et pas des tests.
+            def rang(c):
+                j, n, v = c["plusAncienne"] or 0, c["surLeProduit"] or c["nbPubs"] or 0, c["maxVersions"] or 1
+                return 0 if (j >= 90 or (j >= 30 and n >= 5)) else 1 if (n >= 3 or (j >= 30 and (v >= 2 or n >= 2))) else 2
+            concurrents.sort(key=lambda c: (rang(c), -(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))
         concurrents = concurrents[: (20 if pays == "ALL" else max(1, min(d.concurrents, 8)))]
         # Portée UE des pubs candidates au classement best-sellers (sur le produit, 30 jours ou plus), 10 au plus.
         if pays in PAYS_UE:
