@@ -69,6 +69,19 @@ def slug_de(lien):
     return m.group(1).lower() if m else None
 
 
+def creative(a):
+    """Une pub pour la galerie « Ses créatives » : visuel, texte complet, titre, durée, produit."""
+    return {"image": a.get("image"), "video": bool(a.get("video")), "texte": (a.get("texte") or "")[:600], "titre": (a.get("titre") or "")[:120],
+            "jours": a.get("jours") or 0, "debut": a.get("debut"), "versions": a.get("versions") or 1, "bouton": a.get("bouton"),
+            "lien": a.get("lien"), "lienMeta": a.get("lienMeta")}
+
+
+def garder_pubs(liste, nouvelle):
+    """Jusqu'à 6 pubs différentes (une par visuel), les plus anciennes d'abord."""
+    if not nouvelle.get("image") or any(x["lienMeta"] == nouvelle.get("lienMeta") for x in liste): return liste
+    liste.append(creative(nouvelle)); liste.sort(key=lambda x: -x["jours"]); return liste[:6]
+
+
 def titre_pub(a):
     """Titre de la pub ; les pubs catalogue ({{product.name}}) prennent le nom de la fiche produit."""
     # Nom de la fiche produit d'abord (le titre de la pub est souvent un slogan : « My Shower Was a Dribble! »).
@@ -112,6 +125,7 @@ async def lire_niche(niche, mots, pays="US"):
         if PAS_ECOM.search(" ".join(str(x or "") for x in (site, a.get("page"), a.get("titre"), a.get("lien")))): continue
         b = bout.setdefault(site, {"origine": "https://" + site, "niche": ANNUAIRE[niche], "pays": pays, "page": a["page"], "jours": 0, "nbPubs": 0})
         b["nbPubs"] += 1
+        b["pubs"] = garder_pubs(b.get("pubs", []), a)
         if (a["jours"] or 0) > b["jours"]:
             b.update({"jours": a["jours"], "page": a["page"] or b["page"], "nom": nom_slug(slug_de(a["lien"])), "produit": {"titre": titre_pub(a), "image": a["image"], "url": a["lien"], "lienMeta": a["lienMeta"]}})
     out = []
@@ -185,6 +199,7 @@ async def annuaire(liste):
         l.sort(key=lambda a: -(a["jours"] or 0))
         r = {"origine": b["origine"], "niche": b["niche"], "pays": b.get("pays") or "", "page": l[0]["page"] if l else None,
              "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": len(brut)}
+        if l: r["pubs"] = [creative(x) for x in l if x.get("image")][:6]
         if l: r["produit"] = {"titre": titre_pub(l[0]), "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
         out.append(r)
     await asyncio.gather(*(une(b) for b in liste))
