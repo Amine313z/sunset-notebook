@@ -65,7 +65,10 @@ def propre(a):
             "jours": round((time.time() - debut) / 86400) if debut else None, "versions": a.get("collation_count") or 1,
             "plateformes": a.get("publisher_platform") or [], "texte": ((s.get("body") or {}).get("text") or carte.get("body") or "")[:800],
             "titre": s.get("title") or carte.get("title"), "bouton": s.get("cta_text"), "lien": lien, "site": site, "image": img,
-            "video": bool(s.get("videos") or carte.get("video_hd_url")), "lienMeta": f"https://www.facebook.com/ads/library/?id={a['ad_archive_id']}"}
+            "video": bool(s.get("videos") or carte.get("video_hd_url")),
+            # 13/12/2026 : adresse de la vidéo (Meta, publique) pour la lire directement dans Monark ; la version légère d'abord.
+            "videoUrl": (lambda v: v.get("video_sd_url") or v.get("video_hd_url"))(((s.get("videos") or [{}])[0] or {}) if s.get("videos") else carte) or None,
+            "lienMeta": f"https://www.facebook.com/ads/library/?id={a['ad_archive_id']}"}
 
 
 async def lire_page(url, pubs, defile=0, maxi=200):
