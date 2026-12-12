@@ -73,7 +73,7 @@ async def recherche_ali(q, pays):
 
 def lien_image(src):
     s = "https:" + src if src and src.startswith("//") else src
-    return s + "_220x220.jpg" if s and re.search(r"\.(jpg|jpeg|png|webp)$", s) else s
+    return s + "_220x220.jpg" if s and "alicdn" in s and re.search(r"\.(jpg|jpeg|png|webp)$", s) else s
 
 
 async def trouver(d):
@@ -95,16 +95,26 @@ async def trouver(d):
     async def une(rq):
         async with ALI: return await recherche_ali(rq, pays)
     t_refs = asyncio.ensure_future(asyncio.gather(*(moteur.charger_image(s) for s in refs_src)))   # photos du concurrent pendant la recherche
-    listes = list(await asyncio.gather(*(une(rq) for rq in requetes)))
+    # 13/12/2026 : DHgate et Made-in-China cherchés en même temps qu'AliExpress (nom anglais le plus précis).
+    import autres_sites
+    taches = [une(rq) for rq in requetes] + [autres_sites.recherche(n, requetes[0]) for n in autres_sites.SITES]
+    listes = list(await asyncio.gather(*taches))
+    for l in listes[:len(requetes)]:
+        for x in (l or []): x.setdefault("source", "aliexpress"); x.setdefault("nomSource", "AliExpress")
     bloque = all(l is None for l in listes)
+    res_sources = {n: (None if l is None else len(l)) for n, l in zip(["aliexpress"] * len(requetes) + list(autres_sites.SITES), listes)}
     items, vus = [], set()
-    for l in listes:
-        for x in (l or []):
-            if x["id"] not in vus: vus.add(x["id"]); items.append(x)
-    res = {"q": q, "pays": pays, "bloque": bloque, "lus": len(items), "produits": []}
+    # On alterne les sites pour que chacun ait sa place dans le tri rapide (80 produits au plus).
+    files = [list(l or []) for l in listes]
+    while any(files):
+        for f in files:
+            if f:
+                x = f.pop(0)
+                if x["id"] not in vus: vus.add(x["id"]); items.append(x)
+    res = {"q": q, "pays": pays, "bloque": bloque, "lus": len(items), "produits": [], "sources": res_sources}
     refs = [x for x in await t_refs if x is not None]
     if items and refs:
-        items = items[:80]
+        items = items[:100]
         vr = moteur.empreintes(refs)
         # 13/12/2026, en 2 temps : 1) tri rapide sur la photo principale de chaque produit (CLIP seul) ;
         # 2) comparaison fine (3 photos, CLIP + DINOv2) sur les 15 meilleurs seulement.
@@ -114,7 +124,7 @@ async def trouver(d):
         if ok1:
             v1 = np.concatenate([moteur.empreintes([im for _, im in ok1[k:k + 32]]) for k in range(0, len(ok1), 32)])
             s1 = (v1 @ vr.T).max(axis=1)
-            garde = {i for (i, _), _s in sorted(zip(ok1, s1), key=lambda z: -z[1])[:15]}
+            garde = {i for (i, _), _s in sorted(zip(ok1, s1), key=lambda z: -z[1])[:18]}
         else:
             garde = set(range(min(15, len(items))))
         srcs = [(i, lien_image(u)) for i, x in enumerate(items) if i in garde for u in (x.get("photos") or [x.get("image")])[:3] if u]
@@ -132,13 +142,13 @@ async def trouver(d):
                 x["clip"], x["dino"] = round(s_ * 100), round(bestd[i] * 100)
                 x["ressemblance"] = round((x["clip"] + x["dino"]) / 2)   # CLIP (même type) + DINOv2 (même objet)
                 x["image"] = "https:" + x["image"] if (x.get("image") or "").startswith("//") else x.get("image")
-                x["lien"] = f"https://www.aliexpress.com/item/{x['id']}.html"
+                x["lien"] = x.get("lien") or f"https://www.aliexpress.com/item/{x['id']}.html"
                 x.pop("photos", None)
             tri, vues = [], set()
             for x in sorted((items[i] for i in best), key=lambda x: -x["ressemblance"]):
                 if x.get("image") in vues: continue        # même photo = même annonce recopiée par plusieurs vendeurs
                 vues.add(x.get("image")); tri.append(x)
-            res["produits"] = tri[:8]
+            res["produits"] = tri[:10]
             res["parClip"] = [x["id"] for x in sorted((items[i] for i in best), key=lambda x: -x["clip"])[:3]]
     res["temps"] = round(time.time() - t0, 1)
     CACHE[cle] = (time.time(), res)
