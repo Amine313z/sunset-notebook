@@ -160,8 +160,9 @@ async def fiche_shopify(lien, pays="FR"):
         return None
 
 
-TLD_PAYS = {"fr": "FR", "be": "BE", "ch": "CH", "de": "DE", "at": "DE", "es": "ES", "it": "IT", "nl": "NL", "uk": "GB", "ca": "CA", "au": "AU", "nz": "NZ", "sg": "SG", "ph": "PH", "my": "MY", "jp": "JP", "kr": "KR", "pt": "PT", "pl": "PL", "se": "SE", "dk": "DK", "ie": "IE"}
-DEV_PAYS = {"USD": "US", "GBP": "GB", "CAD": "CA", "AUD": "AU", "CHF": "CH", "NZD": "NZ", "SGD": "SG", "PHP": "PH", "MYR": "MY", "JPY": "JP", "KRW": "KR", "SEK": "SE", "DKK": "DK", "PLN": "PL"}
+PAS_BOUTIQUE = re.compile(r"(^|\.)(whatsapp\.com|wa\.me|m\.me|messenger\.com|facebook\.com|instagram\.com|fb\.me|tiktok\.com|youtube\.com|linktr\.ee|t\.me|bit\.ly)$")
+TLD_PAYS = {"in": "IN", "ma": "MA", "pk": "PK", "bd": "BD", "tn": "TN", "dz": "DZ", "ae": "AE", "sa": "SA", "eg": "EG", "br": "BR", "mx": "MX", "za": "ZA", "ng": "NG", "fr": "FR", "be": "BE", "ch": "CH", "de": "DE", "at": "DE", "es": "ES", "it": "IT", "nl": "NL", "uk": "GB", "ca": "CA", "au": "AU", "nz": "NZ", "sg": "SG", "ph": "PH", "my": "MY", "jp": "JP", "kr": "KR", "pt": "PT", "pl": "PL", "se": "SE", "dk": "DK", "ie": "IE"}
+DEV_PAYS = {"INR": "IN", "MAD": "MA", "PKR": "PK", "BDT": "BD", "TND": "TN", "DZD": "DZ", "AED": "AE", "SAR": "SA", "EGP": "EG", "BRL": "BR", "MXN": "MX", "ZAR": "ZA", "NGN": "NG", "USD": "US", "GBP": "GB", "CAD": "CA", "AUD": "AU", "CHF": "CH", "NZD": "NZ", "SGD": "SG", "PHP": "PH", "MYR": "MY", "JPY": "JP", "KRW": "KR", "SEK": "SE", "DKK": "DK", "PLN": "PL"}
 def pays_boutique(site, devise=None):
     """Pays probable d'une boutique : fin de l'adresse (.fr, .co.uk…), sinon sa devise ; euros sans adresse nationale = « EU »."""
     h = (urlparse(site if "//" in (site or "") else "https://" + (site or "")).hostname or "").lower()
@@ -271,7 +272,7 @@ async def pubs(d):
             l = [propre(a) for a in parPage[i].values()] + [a for a in trouvees if a["pageId"] == i]
             for a in l: a["surProduit"] = pertinente(a, rac)
             site = next((site_de(a) for a in l if a["surProduit"] and site_de(a)), None) or next((site_de(a) for a in l if site_de(a)), None)
-            if not site: continue
+            if not site or PAS_BOUTIQUE.search(site): continue   # WhatsApp, Messenger, réseaux : pas une boutique
             g = parSite.setdefault(site, {"pageId": i, "page": next((a["page"] for a in l if a["page"]), None), "site": site, "pubs": {}, "pages": []})
             g["pages"].append(i)
             for a in l: g["pubs"].setdefault(a["id"], a)
