@@ -161,8 +161,16 @@ async def fiche_shopify(lien, pays="FR"):
 
 
 PAS_BOUTIQUE = re.compile(r"(^|\.)(whatsapp\.com|wa\.me|m\.me|messenger\.com|facebook\.com|instagram\.com|fb\.me|tiktok\.com|youtube\.com|linktr\.ee|t\.me|bit\.ly)$")
-TLD_PAYS = {"in": "IN", "ma": "MA", "pk": "PK", "bd": "BD", "tn": "TN", "dz": "DZ", "ae": "AE", "sa": "SA", "eg": "EG", "br": "BR", "mx": "MX", "za": "ZA", "ng": "NG", "fr": "FR", "be": "BE", "ch": "CH", "de": "DE", "at": "DE", "es": "ES", "it": "IT", "nl": "NL", "uk": "GB", "ca": "CA", "au": "AU", "nz": "NZ", "sg": "SG", "ph": "PH", "my": "MY", "jp": "JP", "kr": "KR", "pt": "PT", "pl": "PL", "se": "SE", "dk": "DK", "ie": "IE"}
+TLD_PAYS = {"quebec": "CA", "in": "IN", "ma": "MA", "pk": "PK", "bd": "BD", "tn": "TN", "dz": "DZ", "ae": "AE", "sa": "SA", "eg": "EG", "br": "BR", "mx": "MX", "za": "ZA", "ng": "NG", "fr": "FR", "be": "BE", "ch": "CH", "de": "DE", "at": "DE", "es": "ES", "it": "IT", "nl": "NL", "uk": "GB", "ca": "CA", "au": "AU", "nz": "NZ", "sg": "SG", "ph": "PH", "my": "MY", "jp": "JP", "kr": "KR", "pt": "PT", "pl": "PL", "se": "SE", "dk": "DK", "ie": "IE"}
 DEV_PAYS = {"INR": "IN", "MAD": "MA", "PKR": "PK", "BDT": "BD", "TND": "TN", "DZD": "DZ", "AED": "AE", "SAR": "SA", "EGP": "EG", "BRL": "BR", "MXN": "MX", "ZAR": "ZA", "NGN": "NG", "USD": "US", "GBP": "GB", "CAD": "CA", "AUD": "AU", "CHF": "CH", "NZD": "NZ", "SGD": "SG", "PHP": "PH", "MYR": "MY", "JPY": "JP", "KRW": "KR", "SEK": "SE", "DKK": "DK", "PLN": "PL"}
+MOTS_LANGUE = {"FR": r"\b(le|la|les|des|vous|votre|pour|avec|est|une|et)\b", "DE": r"\b(der|die|das|und|sie|ihr|mit|für|ist|nicht)\b",
+               "ES": r"\b(el|los|las|para|con|usted|tu|es|una|y)\b", "IT": r"\b(il|gli|per|con|che|una|sono|tuo|di)\b", "EN": r"\b(the|and|your|you|with|for|is|this|our)\b"}
+def langue_pubs(textes):
+    """Langue des pubs d'une boutique (quand son pays est inconnu) : simple comptage de petits mots courants."""
+    t = " ".join(textes).lower()[:4000]
+    n = {k: len(re.findall(v, t)) for k, v in MOTS_LANGUE.items()}
+    k = max(n, key=n.get); return k if n[k] >= 3 else None
+
 def pays_boutique(site, devise=None):
     """Pays probable d'une boutique : fin de l'adresse (.fr, .co.uk…), sinon sa devise ; euros sans adresse nationale = « EU »."""
     h = (urlparse(site if "//" in (site or "") else "https://" + (site or "")).hostname or "").lower()
@@ -302,6 +310,7 @@ async def pubs(d):
         fiches = await asyncio.gather(*(fiche_de(c) for c in concurrents))
         for c, f in zip(concurrents, fiches):
             c["fiche"] = f; c["pays"] = pays_boutique(c.get("site") or "", (f or {}).get("devise")) if pays == "ALL" else pays
+            if pays == "ALL" and not c["pays"]: c["langue"] = langue_pubs([(a.get("texte") or "") + " " + (a.get("titre") or "") for a in c["pubs"][:10]])
         # Une boutique ne reste que si le produit est au premier plan d'une de ses pubs, si sa fiche en parle,
         # ou si au moins un quart de ses pubs portent dessus (sinon : un mot cité au passage, autre métier).
         concurrents = [c for c in concurrents if any(forte(a, rac) for a in c["pubs"] if a["surProduit"])

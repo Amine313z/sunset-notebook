@@ -55,7 +55,7 @@ def suggestions(q, pays="FR"):
     raw = urllib.request.urlopen(urllib.request.Request(u, headers={"user-agent": "Mozilla/5.0"}), timeout=8).read()
     try: l = json.loads(raw.decode("utf-8"))[1]
     except UnicodeDecodeError: l = json.loads(raw.decode("latin-1"))[1]
-    pas = re.compile(r"\b(amazon|ikea|gifi|decathlon|pharmacie|avis|action|lidl|leclerc|carrefour|aliexpress|temu|shein|prix|pas cher|leroy|castorama|darty|fnac|cdiscount|auchan|intermarche|boulanger|primark|zara|walmart|target|ebay|wish|reddit|youtube|tiktok|notice|comment|mode d.emploi|danger|test)\b")
+    pas = re.compile(r"\b(amazon|ikea|gifi|decathlon|pharmacie|avis|action|lidl|leclerc|carrefour|aliexpress|temu|shein|prix|pas cher|leroy|castorama|darty|fnac|cdiscount|auchan|intermarche|boulanger|primark|zara|walmart|target|ebay|wish|reddit|youtube|tiktok|notice|comment|mode d.emploi|danger|test|meilleure?s?|best|top|avis|review|reviews|pas cher|cheap|que choisir|forum|reddit|chirurgie|operation|opération|kiné|kine|médecin|medecin|definition|définition)\b")
     return [str(x).lower() for x in l if not pas.search(str(x).lower())]
 
 def meilleure_suggestion(q, l):
@@ -68,7 +68,23 @@ def meilleure_suggestion(q, l):
     bons = [s for s in l if proche(s)]
     return min(bons, key=len) if bons else None
 
+def traduire_google(t, source="fr"):
+    """Traduction publique gratuite de Google (« oignon » → « bunion », là où Opus-MT donne « onion »)."""
+    import urllib.request, urllib.parse
+    u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + source + "&tl=en&dt=t&q=" + urllib.parse.quote(t)
+    r = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"user-agent": "Mozilla/5.0"}), timeout=8).read())
+    return "".join(x[0] for x in r[0] if x and x[0]).strip().strip(".").lower()
+
 def traduire_en(t, pays="FR"):
+    code = {"DE": "de", "ES": "es", "IT": "it", "NL": "nl"}.get(pays, "fr")
+    try:
+        g = traduire_google(t, code)
+        if g: return g
+    except Exception as e:
+        print("traduction google :", type(e).__name__, flush=True)
+    return traduire_opus(t, pays)
+
+def traduire_opus(t, pays="FR"):
     import torch
     from transformers import MarianMTModel, MarianTokenizer
     code = {"DE": "de", "ES": "es", "IT": "it", "NL": "nl"}.get(pays, "fr"); nom = f"Helsinki-NLP/opus-mt-{code}-en"
@@ -88,7 +104,15 @@ def autres_noms(q, pays="FR", image=None):
     except Exception as e: print("noms suggestions :", type(e).__name__, flush=True)
     # Toujours le nom anglais (le membre tape en français même quand il cherche aux USA) ; un texte déjà anglais revient identique et est écarté.
     if True:
-        try: noms.insert(1 if noms else 0, traduire_en(base, pays))
+        try:
+            en = traduire_en(base, pays); noms.insert(1 if noms else 0, en)
+            # Le nom que les Américains tapent vraiment (suggestions Google en anglais), s'il diffère.
+            try:
+                w = en.split(); essais = [en] + ([w[0] + " " + w[-1]] if len(w) >= 3 else [])
+                for e_ in essais:
+                    l_en = suggestions(e_, "US"); c_en = min([x for x in l_en if meilleure_suggestion(e_, [x])] or [None], key=lambda x: len(x or "z" * 99))
+                    if c_en and c_en != en: noms.insert(2, c_en); break
+            except Exception: pass
         except Exception as e: print("noms traduction :", type(e).__name__, flush=True)
     return _propres(noms, q)[:3]
 
