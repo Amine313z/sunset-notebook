@@ -2,7 +2,8 @@
 Lecture de la bibliothèque publique de pubs (même méthode que moteur.py). Rien n'est acheté, aucune connexion.
 Utilisation : python bestus.py [niches séparées par des virgules] -> bestus.json (ENVOYER=1 : envoi au serveur Monark)
 """
-import asyncio, json, os, random, re, sys, time
+import asyncio
+import json, os, random, re, sys, time
 from urllib.parse import quote, urlparse
 
 import httpx, numpy as np
@@ -19,7 +20,7 @@ NICHES = {
     "bebe": ["baby essentials", "baby gadget", "baby sleep", "toddler toy"],
     "gadgets": ["useful gadget", "tech gadget", "phone accessories", "smart gadget"],
     "bureau": ["desk accessories", "gaming accessories", "desk setup", "office gadget"],
-    "jardin": ["garden tool", "outdoor solar light", "garden gadget", "backyard"],
+    "jardin": ["garden tool", "outdoor solar light", "garden gadget", "plant care"],
     "sommeil": ["sleep pillow", "neck pillow", "sleep better"],
 }
 NICHES["mode"] = ["women accessories", "jewelry", "handbag", "women clothing", "sunglasses"]
@@ -58,6 +59,7 @@ TOUS_PAYS = ["CA", "FR", "GB", "DE", "ES", "IT", "SG", "PH", "MY"]
 _tour = (int(time.time() // 86400)) % 3
 PAYS_SCAN = TOUS_PAYS[_tour * 3:_tour * 3 + 3]
 ETAT = {"vides": 0, "pause": False, "bloque": False, "pages": 0}
+CACHE_BOUT = {}
 
 
 async def lire(url, brut):
@@ -79,7 +81,11 @@ async def lire(url, brut):
             ETAT["bloque"] = True
 MOTS_TRAD = {}
 JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
-PAR_NICHE = 12           # produits gardés par niche
+PAR_NICHE = 15           # produits gardés par niche
+# 13/12/2026 (Amine) : un best-seller = pub de 30 jours ou plus ET (5 pubs actives ou plus sur le produit OU 3 boutiques ou plus qui le vendent).
+MIN_PUBS, MIN_BOUTIQUES = 5, 3
+VERIF_PAR_NICHE = 8      # boutiques dont on lit toutes les pubs, par niche et par nuit (Meta bloque vers 300 pages)
+MEME_PRODUIT = 0.88      # ressemblance CLIP des photos à partir de laquelle deux boutiques vendent le même produit
 EUROPE = ["FR", "DE", "ES", "IT"]
 VIDES = set("products product new best sale official shop buy now the and for with of to in on by pro max plus".split())
 
@@ -136,7 +142,7 @@ async def lire_niche(niche, mots, pays="US"):
         site, slug = moteur.site_de(a), slug_de(a.get("lien"))
         if not site or not slug or (a["jours"] or 0) < JOURS_MIN: continue
         g = groupes.setdefault(site + "|" + slug, {"cle": site + "|" + slug, "niche": niche, "site": site, "slug": slug,
-                                                   "url": f"https://{site}/products/{slug}", "pubs": []})
+                                                   "url": f"https://{site}/products/{slug}", "pays": pays, "pubs": []})
         g["pubs"].append(a)
     # Boutiques (pour Concurrents) : toute boutique dont une pub sur ces mots tourne depuis JOURS_MIN jours, produit de sa plus vieille pub.
     bout = {}
@@ -166,7 +172,7 @@ async def lire_niche(niche, mots, pays="US"):
     for g in out:                      # 2 produits au plus par boutique (variété)
         parSite[g["site"]] = parSite.get(g["site"], 0) + 1
         if parSite[g["site"]] <= 2: garde.append(g)
-    return garde[:PAR_NICHE], len(pubs), list(bout.values())
+    return garde, len(pubs), list(bout.values())
 
 
 def traduire(noms):
@@ -270,11 +276,135 @@ async def remplacer(verifiees, boutiques):
             if trouve >= manque: break
             for mot, pays in ((us, "US"), (fr, "FR"), (us, "GB")):
                 _, _, bts = await lire_niche(robot[niche_a], [mot], pays)
+                bts = await filtrer_boutiques(robot[niche_a], bts)
                 for b in bts:
                     if b["origine"] not in deja and trouve < manque:
                         deja.add(b["origine"]); plus.append(b); trouve += 1
         print(f"remplacement {niche_a:16} à remplacer {manque:3}  trouvées {trouve:3}", flush=True)
     return plus
+
+
+# ---------- 13/12/2026 : chaque produit dans sa niche (photo + titre, CLIP) ----------
+ETIQUETTES = {
+    "maison": ["a home gadget", "a household cleaning tool", "a home storage organizer", "a lamp", "home decor"],
+    "cuisine": ["a kitchen gadget", "a kitchen utensil", "a cooking appliance", "cookware"],
+    "animaux": ["a dog accessory", "a cat toy", "a pet product", "a dog", "a cat"],
+    "beaute": ["a beauty device", "a hair styling tool", "a skincare product", "makeup"],
+    "sport": ["fitness equipment", "a home workout tool", "a yoga mat", "a massage gun"],
+    "voiture": ["a car accessory", "a car interior", "a car cleaning tool"],
+    "bebe": ["a baby product", "a baby toy", "a stroller", "a baby"],
+    "gadgets": ["a tech gadget", "a phone accessory", "a smart device", "an electronic gadget"],
+    "bureau": ["a desk accessory", "a gaming setup", "an office chair", "a computer accessory"],
+    "jardin": ["a garden tool", "an outdoor solar light", "plants in a garden", "a backyard patio", "a pool accessory"],
+    "sommeil": ["a pillow", "bedding", "a sleep mask", "a bed"],
+    "mode": ["a t-shirt", "clothing", "a handbag", "jewelry", "a wristwatch", "sunglasses", "shoes"],
+    "hors": ["a book", "a plate of food", "a supplement bottle", "medicine pills"],
+}
+VOISINES = {"maison": {"cuisine", "sommeil", "jardin", "gadgets"}, "sommeil": {"maison"}, "cuisine": {"maison"}, "jardin": {"maison"},
+            "gadgets": {"maison", "bureau", "voiture"}, "bureau": {"gadgets"}, "sport": {"beaute"}, "beaute": {"sport"}, "bebe": {"maison"},
+            "voiture": {"gadgets"}, "animaux": set(), "mode": set()}
+_LAB = {}
+
+
+def textes_emb(l):
+    import torch
+    with torch.no_grad():
+        v = moteur.MODELE.get_text_features(**moteur.PROC(text=l, return_tensors="pt", padding=True, truncation=True))
+    v = v / v.norm(dim=-1, keepdim=True)
+    return v.numpy()
+
+
+def scores_niches(vimg, titre):
+    if not _LAB:
+        noms, phrases = [], []
+        for k, l in ETIQUETTES.items():
+            for x in l: noms.append(k); phrases.append("a photo of " + x)
+        _LAB["noms"], _LAB["v"] = noms, textes_emb(phrases)
+    s = vimg @ _LAB["v"].T
+    if titre: s = 0.6 * s + 0.4 * (textes_emb([str(titre)[:70]])[0] @ _LAB["v"].T)
+    best = {}
+    for k, x in zip(_LAB["noms"], s): best[k] = max(best.get(k, -9.0), float(x))
+    return best
+
+
+def dans_niche(best, niche):
+    top = max(best, key=best.get)
+    if top == niche: return True
+    if top == "hors" or (top == "mode" and niche != "mode"): return False
+    return top in VOISINES.get(niche, set()) or best[niche] >= best[top] - 0.01
+
+
+async def filtrer_boutiques(n, bts):
+    """Boutiques gardées dans la niche seulement si le produit de leur pub est bien de cette niche."""
+    imgs = await asyncio.gather(*(moteur.charger_image((b.get("produit") or {}).get("image") or "") for b in bts))
+    out, hors = [], 0
+    for b, im in zip(bts, imgs):
+        if im is None: out.append(b); continue
+        if dans_niche(scores_niches(moteur.empreintes([im])[0], (b.get("produit") or {}).get("titre")), n): out.append(b)
+        else: hors += 1
+    if hors: print(f"{n:10} boutiques hors niche écartées : {hors}", flush=True)
+    return out
+
+
+async def pubs_boutique(hote, cache, sem):
+    """Toutes les pubs actives d'une boutique (recherche de son adresse, tous pays). None si illisible."""
+    if hote in cache: return cache[hote]
+    brut = {}
+    async with sem:
+        await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered", brut)
+    cache[hote] = [a for a in (moteur.propre(x) for x in brut.values()) if (moteur.site_de(a) or "").removeprefix("www.") == hote] if brut else None
+    return cache[hote]
+
+
+async def finaliser(n, prods, cache):
+    """Règle best-seller : niche vérifiée, vrai nombre de pubs, nombre de boutiques sur le même produit, classement."""
+    st = {"candidats": len(prods), "horsNiche": 0, "verifiees": 0, "retenus": 0}
+    if not prods: return [], st
+    imgs = await asyncio.gather(*(moteur.charger_image(g["image"]) for g in prods))
+    ok = [(g, im) for g, im in zip(prods, imgs) if im is not None]
+    if not ok: return [], st
+    V = moteur.empreintes([im for _, im in ok])
+    garde, vecs = [], []
+    for (g, _), v in zip(ok, V):
+        if dans_niche(scores_niches(v, g.get("titrePub") or g.get("nom")), n): garde.append(g); vecs.append(v)
+        else: st["horsNiche"] += 1
+    if not garde: return [], st
+    M = np.array(vecs) @ np.array(vecs).T
+    for i, g in enumerate(garde):
+        sites = {garde[j]["site"] for j in range(len(garde)) if M[i, j] >= MEME_PRODUIT}
+        g["nbBoutiques"], g["autresBoutiques"] = len(sites), sorted(sites - {g["site"]})[:8]
+        g["_i"] = i
+    garde.sort(key=lambda g: -g["score"])
+    sites = list(dict.fromkeys(g["site"] for g in garde))[:VERIF_PAR_NICHE]
+    sem = asyncio.Semaphore(2)
+    await asyncio.gather(*(pubs_boutique(x.removeprefix("www."), cache, sem) for x in sites))
+    for g in garde:
+        l = cache.get(g["site"].removeprefix("www."))
+        if l is None: continue
+        st["verifiees"] += 1
+        mien = [a for a in l if slug_de(a.get("lien")) == g["slug"]]
+        g["verifie"] = True
+        if mien:
+            g["nbPubs"] = max(g["nbPubs"], len(mien))
+            g["versions"] = max([g["versions"]] + [a.get("versions") or 1 for a in mien])
+            g["jours"] = max([g["jours"]] + [a.get("jours") or 0 for a in mien])
+            g["nouvelles7j"] = sum(1 for a in mien if (a.get("jours") or 0) <= 7)
+        g["pubsBoutique"] = len(l)
+    retenus = [g for g in garde if (g["jours"] or 0) >= JOURS_MIN and (g["nbPubs"] >= MIN_PUBS or g["nbBoutiques"] >= MIN_BOUTIQUES)]
+    for g in retenus:
+        g["score"] = round(g["jours"] * (1 + min(g["nbPubs"], 10) / 10) * (1 + min(g["nbBoutiques"], 5) / 5)
+                           * (1 + min(g.get("nouvelles7j", 0), 5) / 10) * (1 + min(g["versions"], 6) / 12))
+    retenus.sort(key=lambda g: -g["score"])
+    fin, parSite, pris = [], {}, []
+    for g in retenus:
+        if any(M[g["_i"], j] >= MEME_PRODUIT for j in pris): continue   # un même produit vendu par plusieurs boutiques : une seule carte
+        parSite[g["site"]] = parSite.get(g["site"], 0) + 1
+        if parSite[g["site"]] > 2: continue
+        fin.append(g); pris.append(g["_i"])
+        if len(fin) >= PAR_NICHE: break
+    for g in garde: g.pop("_i", None)
+    st["retenus"] = len(fin)
+    return fin, st
 
 
 async def main():
@@ -303,12 +433,19 @@ async def main():
         for pays in PAYS_SCAN:
             mots = NICHES_FR.get(n) if pays == "FR" else (MOTS_TRAD.get(pays, {}).get(n) if pays in MOTS_TRAD else NICHES[n][:2])
             if not mots: continue
-            _, l2, b2 = await lire_niche(n, mots, pays)
+            p2, l2, b2 = await lire_niche(n, mots, pays)
+            prods += p2
             b2 = [b for b in b2 if b["origine"] not in vus]; vus |= {b["origine"] for b in b2}
             lues += l2; bts += b2; parpays[pays] = len(b2)
-        resume[n] = {"pubsLues": lues, "produits": len(prods), "boutiques": len(bts), "parPays": parpays}
+        uniq = {}
+        for g in prods:
+            u = uniq.get(g["cle"])
+            if not u or g["score"] > u["score"]: uniq[g["cle"]] = g
+        prods, st = await finaliser(n, list(uniq.values()), CACHE_BOUT)
+        bts = await filtrer_boutiques(n, bts)
+        resume[n] = {"pubsLues": lues, "produits": len(prods), "boutiques": len(bts), "parPays": parpays, **st}
         tout += prods; boutiques += bts
-        print(f"{n:10} pubs lues {lues:5}  produits {len(prods):3}  boutiques {len(bts):3} {parpays}", flush=True)
+        print(f"{n:10} pubs lues {lues:5}  produits {len(prods):3}  boutiques {len(bts):3} {parpays} {st}", flush=True)
     # Ancien annuaire : 200 boutiques par nuit, les moins récemment vérifiées d'abord (liste donnée par le serveur).
     liste = []
     if URL and CLE and os.environ.get("ENVOYER"):
@@ -327,6 +464,7 @@ async def main():
         print(f"fini (sans Europe) : {len(tout)} produits, {round(time.time() - t0)} s", flush=True); return
     trads = traduire(sorted({p["nom"] for p in tout}))
     for p in tout:
+        if p.get("pays") in EUROPE: p["europe"], p["absentEurope"] = {}, None; continue   # produit déjà vendu en Europe
         img = await moteur.charger_image(p["image"])
         vref = moteur.empreintes([img])[0] if img is not None else None
         p["europe"] = await en_europe(p, trads.get(p["nom"]) or {}, vref)

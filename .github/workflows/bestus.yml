@@ -18,7 +18,7 @@ jobs:
       - run: python bestus.py
         env:
           ENVOYER: '1'
-          ANNUAIRE_N: ${{ inputs.annuaire || '200' }}
+          ANNUAIRE_N: ${{ inputs.annuaire || '100' }}
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
       - uses: actions/upload-artifact@v4
