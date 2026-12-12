@@ -58,7 +58,7 @@ async def boucle_fourn(c):
                 await traiter_fourn(c, dem); continue
         except Exception as e:
             print("prendre fournisseur :", type(e).__name__, flush=True)
-        await asyncio.sleep(3)
+        await asyncio.sleep(1)
 
 
 async def main():
@@ -76,7 +76,7 @@ async def main():
                         continue
             except Exception as e:
                 print("prendre :", type(e).__name__, flush=True)
-            await asyncio.sleep(2)
+            await asyncio.sleep(1)
         if taches: await asyncio.wait(taches, timeout=120)
         await asyncio.wait([fourn], timeout=90)
 
