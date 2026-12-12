@@ -68,21 +68,46 @@ def propre(a):
             "video": bool(s.get("videos") or carte.get("video_hd_url")), "lienMeta": f"https://www.facebook.com/ads/library/?id={a['ad_archive_id']}"}
 
 
-async def lire_page(url, pubs):
+async def lire_page(url, pubs, defile=0, maxi=200):
+    """Lit une page de la bibliothèque. defile > 0 : fait défiler la liste pour charger les pubs suivantes
+    (réponses de Meta captées au passage) ; s'arrête dès que plus rien n'arrive ou à maxi pubs."""
     nav = await navigateur()
     ctx = await nav.new_context(locale="fr-FR", user_agent=UA, viewport={"width": 1400, "height": 1600})
+    suite = []
+    async def capter(r):
+        try:
+            if "graphql" in r.url and r.request.method == "POST":
+                t = await r.text()
+                if '"collated_results"' in t: suite.append(t)
+        except Exception:
+            pass
     try:
         page = await ctx.new_page()
+        page.on("response", lambda r: asyncio.ensure_future(capter(r)))
         await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
         await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        for _ in range(5):
-            await page.wait_for_timeout(1500)
+        html = ""
+        for _ in range(16):                       # 13/12/2026 : contrôle toutes les 0,5 s au lieu de 1,5 s
+            await page.wait_for_timeout(500)
             html = await page.content()
             if '"collated_results"' in html: break
         extraire(html, pubs)
+        vides = 0
+        for _ in range(defile):
+            if len(pubs) >= maxi: break
+            avant = len(pubs)
+            await page.mouse.wheel(0, 20000)
+            await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            for _ in range(8):                    # attend la réponse de Meta (2 s au plus)
+                await page.wait_for_timeout(250)
+                while suite: extraire(suite.pop(0), pubs)
+                if len(pubs) > avant: break
+            vides = vides + 1 if len(pubs) == avant else 0
+            if vides >= 2: break                  # fin de la liste
     except Exception:
         pass
     finally:
+        while suite: extraire(suite.pop(0), pubs)
         await ctx.close()
 
 
@@ -300,7 +325,7 @@ async def pubs(d):
         variantes = ["&media_type=all&search_type=keyword_unordered", "&media_type=image&search_type=keyword_unordered",
                      "&media_type=video&search_type=keyword_unordered", "&media_type=all&search_type=keyword_exact_phrase"]
         autres = [f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(v)}&media_type=all&search_type=keyword_unordered" for v in d.variantes]
-        await asyncio.gather(*(lire_page(u, brut) for u in [base + v for v in variantes] + autres))
+        await asyncio.gather(*(lire_page(u, brut, defile=10) for u in [base + v for v in variantes] + autres))
         # Racines du nom du membre + des noms vendeurs (traductions, orthographes) d'au moins 2 mots (un seul mot = trop large).
         r0 = racines(q)
         rac = [r0] + [r for r in (racines(v) for v in d.variantes) if len(r) >= min(2, len(r0))]
@@ -313,9 +338,12 @@ async def pubs(d):
         compte = {}
         for a in trouvees:
             if a["pageId"] and site_de(a): compte[a["pageId"]] = compte.get(a["pageId"], 0) + 1
-        ids = [i for i, _ in sorted(compte.items(), key=lambda x: -x[1])[: max(1, min(d.concurrents + 4, 12))]]
+        ids = [i for i, _ in sorted(compte.items(), key=lambda x: -x[1])[: (25 if pays == "ALL" else max(1, min(d.concurrents + 6, 16)))]]
         parPage = {i: {} for i in ids}
-        await asyncio.gather(*(lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=page&view_all_page_id={i}", parPage[i]) for i in ids))
+        sem_p = asyncio.Semaphore(8)              # 8 pages d'annonceurs ouvertes en même temps
+        async def lire_annonceur(i):
+            async with sem_p: await lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=page&view_all_page_id={i}", parPage[i], defile=2, maxi=90)
+        await asyncio.gather(*(lire_annonceur(i) for i in ids))
         t2 = time.time()
         # Photo du membre : ressemblance avec l'image de chaque pub et de chaque fiche produit.
         ref = await charger_image(d.image) if d.image else None
@@ -338,7 +366,7 @@ async def pubs(d):
                                 "nbPubs": len(l), "plusAncienne": max([a["jours"] or 0 for a in sur] or [0]), "maxVersions": max([a["versions"] for a in sur] or [1]),
                                 "surLeProduit": len(sur)})
         concurrents.sort(key=lambda c: -c["surLeProduit"])
-        concurrents = concurrents[: (14 if pays == "ALL" else max(1, min(d.concurrents + 2, 10)))]
+        concurrents = concurrents[: (22 if pays == "ALL" else max(1, min(d.concurrents + 2, 10)))]
         # Fiche du produit cherché : d'abord le lien d'une pub trouvée sur ce produit, sinon une autre pub de la page.
         # Fiche : liens des pubs sur le produit d'abord ; on garde la 1re fiche dont le titre parle du produit (3 essais).
         async def fiche_de(c):
@@ -372,7 +400,7 @@ async def pubs(d):
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))
         else:
             concurrents.sort(key=lambda c: (-(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))
-        concurrents = concurrents[: (12 if pays == "ALL" else max(1, min(d.concurrents, 8)))]
+        concurrents = concurrents[: (20 if pays == "ALL" else max(1, min(d.concurrents, 8)))]
         # Portée UE des pubs candidates au classement best-sellers (sur le produit, 30 jours ou plus), 10 au plus.
         if pays in PAYS_UE:
             cand, vus = [], set()
