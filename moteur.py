@@ -309,6 +309,36 @@ def site_de(a):
     return None if not s or HORS_BOUTIQUE.search(s) else s
 
 
+async def noter_photos(concurrents, ref):
+    """Ressemblance de la photo du membre avec chaque boutique (pubs sur le produit + fiche), toutes en même temps."""
+    vref = empreintes([ref])[0]
+    listes = [list(dict.fromkeys([a["image"] for a in c["pubs"] if a.get("image") and a.get("surProduit")][:20] + ((c.get("fiche") or {}).get("photos") or [])[:3] + [a["image"] for a in c["pubs"][:4] if a.get("image")])) for c in concurrents]
+    plat = [(k, u) for k, l in enumerate(listes) for u in l]
+    ims = await asyncio.gather(*(charger_image(u) for _, u in plat))
+    ok = [(k, im) for (k, _), im in zip(plat, ims) if im is not None]
+    meil = {}
+    for j in range(0, len(ok), 64):
+        bloc = ok[j:j + 64]
+        sc = empreintes([im for _, im in bloc]) @ vref
+        for (k, _), v in zip(bloc, sc): meil[k] = max(meil.get(k, -1), float(v))
+    for k, c in enumerate(concurrents):
+        c["ressemblance"] = round(meil[k] * 100) if k in meil else None
+
+
+async def photo_seule(base, image):
+    """13/12/2026 : produit déjà analysé (moins de 24 h) : seule la photo du membre est comparée, quelques secondes."""
+    t0 = time.time()
+    ref = await charger_image(image)
+    res = json.loads(json.dumps(base))
+    res.pop("memoire", None); res.pop("partiel", None)
+    if ref is not None and res.get("concurrents"):
+        await noter_photos(res["concurrents"], ref)
+        res["concurrents"].sort(key=lambda c: -(c.get("ressemblance") or 0))
+    res["temps"] = {**(res.get("temps") or {}), "photo": round(time.time() - t0, 1), "total": round(time.time() - t0, 1)}
+    res["depuisMemoire"] = True
+    return res
+
+
 class Demande:
     def __init__(self, q, pays="FR", image=None, concurrents=6, variantes=None):
         self.q, self.pays, self.image, self.concurrents = q, pays or "FR", image, concurrents or 6
@@ -413,20 +443,7 @@ async def pubs(d):
         concurrents = [c for c in concurrents if any(forte(a, rac) for a in c["pubs"] if a["surProduit"])
                        or (c.get("fiche") or {}).get("pertinente") or c["surLeProduit"] >= 0.25 * c["nbPubs"]]
         if ref is not None:
-            vref = empreintes([ref])[0]
-            # Toutes les pubs sur le produit (20 au plus) + la fiche : la photo du produit seul est souvent dans une pub du milieu.
-            # 13/12/2026 : toutes les boutiques en même temps, puis un seul calcul groupé (au lieu d'une boutique après l'autre).
-            listes = [list(dict.fromkeys([a["image"] for a in c["pubs"] if a["image"] and a["surProduit"]][:20] + ((c["fiche"] or {}).get("photos") or [])[:3] + [a["image"] for a in c["pubs"][:4] if a["image"]])) for c in concurrents]
-            plat = [(k, u) for k, l in enumerate(listes) for u in l]
-            ims = await asyncio.gather(*(charger_image(u) for _, u in plat))
-            ok = [(k, im) for (k, _), im in zip(plat, ims) if im is not None]
-            meil = {}
-            for j in range(0, len(ok), 64):
-                bloc = ok[j:j + 64]
-                sc = empreintes([im for _, im in bloc]) @ vref
-                for (k, _), v in zip(bloc, sc): meil[k] = max(meil.get(k, -1), float(v))
-            for k, c in enumerate(concurrents):
-                c["ressemblance"] = round(meil[k] * 100) if k in meil else None
+            await noter_photos(concurrents, ref)
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))
         else:
             concurrents.sort(key=lambda c: (-(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5))))

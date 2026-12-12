@@ -9,6 +9,16 @@ FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 
 async def traiter(c, dem):
+    if dem.get("base") and dem.get("image"):
+        try: corps = {"id": dem["id"], "resultat": await moteur.photo_seule(dem["base"], dem["image"])}
+        except Exception as e: print("photo seule :", type(e).__name__, flush=True); corps = None
+        if corps:
+            for _ in range(3):
+                try:
+                    r = await c.post(URL + "/api/admin/pubs/rendre", json=corps, headers=H)
+                    if r.status_code < 500: break
+                except Exception: await asyncio.sleep(2)
+            print(time.strftime("%H:%M:%S"), "photo seule", corps["resultat"]["temps"]["total"], "s", flush=True); return
     try:
         # Autres noms (faute corrigée, nom anglais, nom proche) : noms.py, gratuit et sans quota.
         var = [v for v in (dem.get("variantes") or []) if v]

@@ -5,6 +5,9 @@ on:
 concurrency: { group: run, cancel-in-progress: false }
 jobs:
   run:
+    # 13/12/2026 : deux robots en même temps (même file d'attente) : deux fois plus de membres servis en parallèle.
+    strategy:
+      matrix: { robot: [1, 2] }
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
