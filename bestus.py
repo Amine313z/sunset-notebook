@@ -331,7 +331,8 @@ def dans_niche(best, niche):
     top = max(best, key=best.get)
     if top == niche: return True
     if top == "hors" or (top == "mode" and niche != "mode"): return False
-    return top in VOISINES.get(niche, set()) or best[niche] >= best[top] - 0.01
+    # Niche voisine acceptée seulement si le produit colle presque autant à sa propre niche (pas de vin dans Jardin).
+    return top in VOISINES.get(niche, set()) and best[niche] >= best[top] - 0.015
 
 
 async def filtrer_boutiques(n, bts):
