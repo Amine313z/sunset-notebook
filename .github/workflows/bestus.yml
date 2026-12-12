@@ -1,7 +1,7 @@
 name: bestus
 # Chaque nuit : best-sellers US, boutiques de Concurrents tirées des pubs Meta, vérification de l'annuaire et remplacement des boutiques sans pub.
 on:
-  schedule: [{ cron: '0 2 * * *' }]
+  schedule: [{ cron: '0 2,10,18 * * *' }]   # 13/12 : 3 passages par jour
   workflow_dispatch:
     inputs:
       annuaire: { description: "boutiques de l'annuaire à vérifier", default: '200' }
@@ -15,12 +15,17 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12', cache: pip }
       - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - uses: actions/cache/restore@v4
+        with: { path: verif_cache.json, key: verif-${{ github.run_id }}, restore-keys: verif- }
       - run: python bestus.py
         env:
           ENVOYER: '1'
           ANNUAIRE_N: ${{ inputs.annuaire || '100' }}
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('verif_cache.json') != ''
+        with: { path: verif_cache.json, key: verif-${{ github.run_id }} }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: bestus, path: bestus.json }

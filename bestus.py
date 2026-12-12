@@ -56,10 +56,20 @@ RARES_PAR_NICHE = 15  # boutiques US par niche dont le produit est cherché en E
 # Pays lus en plus des États-Unis : Amérique, Europe, Asie (pays où les pubs sont surtout en anglais pour l'Asie).
 TOUS_PAYS = ["CA", "FR", "GB", "DE", "ES", "IT", "SG", "PH", "MY"]
 # 13/12 : Meta bloque après ~300 pages d'affilée. Chaque nuit : US + 3 pays à tour de rôle (tout est couvert en 3 nuits).
-_tour = (int(time.time() // 86400)) % 3
+_tour = (int(time.time() // 28800)) % 3   # 13/12 : 3 passages par jour, pays différents à chaque passage
 PAYS_SCAN = TOUS_PAYS[_tour * 3:_tour * 3 + 3]
 ETAT = {"vides": 0, "pause": False, "bloque": False, "pages": 0}
 CACHE_BOUT = {}
+# Mémoire des boutiques vérifiées : {hote: {"t": horodatage, "pubs": [{"slug", "jours", "versions"}]}}
+try:
+    MEMOIRE = {h: v for h, v in json.load(open(FICHIER_VERIF, encoding="utf-8")).items() if time.time() - v.get("t", 0) < VERIF_GARDE}
+except Exception:
+    MEMOIRE = {}
+
+
+def sauver_memoire():
+    try: json.dump(MEMOIRE, open(FICHIER_VERIF, "w", encoding="utf-8"))
+    except Exception as e: print("mémoire non sauvée :", e, flush=True)
 
 
 async def lire(url, brut):
@@ -84,7 +94,9 @@ JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis
 PAR_NICHE = 15           # produits gardés par niche
 # 13/12/2026 (Amine) : un best-seller = pub de 30 jours ou plus ET (5 pubs actives ou plus sur le produit OU 3 boutiques ou plus qui le vendent).
 MIN_PUBS, MIN_BOUTIQUES = 5, 3
-VERIF_PAR_NICHE = 8      # boutiques dont on lit toutes les pubs, par niche et par nuit (Meta bloque vers 300 pages)
+VERIF_PAR_NICHE = 15     # nouvelles boutiques dont on lit toutes les pubs, par niche et par passage (3 passages par jour)
+VERIF_GARDE = 3 * 86400  # une boutique vérifiée n'est pas relue pendant 3 jours (mémoire gardée entre les passages)
+FICHIER_VERIF = "verif_cache.json"
 MEME_PRODUIT = 0.88      # ressemblance CLIP des photos à partir de laquelle deux boutiques vendent le même produit
 EUROPE = ["FR", "DE", "ES", "IT"]
 VIDES = set("products product new best sale official shop buy now the and for with of to in on by pro max plus".split())
@@ -347,6 +359,14 @@ async def filtrer_boutiques(n, bts):
     return out
 
 
+def depuis_memoire(hote):
+    """Pubs d'une boutique vérifiée lors d'un passage précédent (moins de 3 jours), âge des pubs mis à jour."""
+    m = MEMOIRE.get(hote)
+    if not m: return None
+    plus = int((time.time() - m["t"]) // 86400)
+    return [{"lien": f"https://{hote}/products/{x['slug']}", "jours": (x.get("jours") or 0) + plus, "versions": x.get("versions") or 1} for x in m["pubs"]]
+
+
 async def pubs_boutique(hote, cache, sem):
     """Toutes les pubs actives d'une boutique (recherche de son adresse, tous pays). None si illisible."""
     if hote in cache: return cache[hote]
@@ -354,6 +374,9 @@ async def pubs_boutique(hote, cache, sem):
     async with sem:
         await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered", brut)
     cache[hote] = [a for a in (moteur.propre(x) for x in brut.values()) if (moteur.site_de(a) or "").removeprefix("www.") == hote] if brut else None
+    if cache[hote] is not None:
+        MEMOIRE[hote] = {"t": time.time(), "pubs": [{"slug": slug_de(a.get("lien")), "jours": a.get("jours") or 0, "versions": a.get("versions") or 1}
+                                                    for a in cache[hote] if slug_de(a.get("lien"))]}
     return cache[hote]
 
 
@@ -376,9 +399,13 @@ async def finaliser(n, prods, cache):
         g["nbBoutiques"], g["autresBoutiques"] = len(sites), sorted(sites - {g["site"]})[:8]
         g["_i"] = i
     garde.sort(key=lambda g: -g["score"])
-    sites = list(dict.fromkeys(g["site"] for g in garde))[:VERIF_PAR_NICHE]
+    tous = list(dict.fromkeys(g["site"].removeprefix("www.") for g in garde))
+    for h in tous:                                   # déjà vérifiées lors d'un passage précédent : pas de nouvelle lecture
+        if h not in cache and h in MEMOIRE: cache[h] = depuis_memoire(h)
+    a_lire = [h for h in tous if h not in cache][:VERIF_PAR_NICHE]
     sem = asyncio.Semaphore(2)
-    await asyncio.gather(*(pubs_boutique(x.removeprefix("www."), cache, sem) for x in sites))
+    await asyncio.gather(*(pubs_boutique(h, cache, sem) for h in a_lire))
+    st["lues"], st["memoire"] = len(a_lire), sum(1 for h in tous if h in MEMOIRE) - len(a_lire)
     for g in garde:
         l = cache.get(g["site"].removeprefix("www."))
         if l is None: continue
@@ -447,6 +474,7 @@ async def main():
         resume[n] = {"pubsLues": lues, "produits": len(prods), "boutiques": len(bts), "parPays": parpays, **st}
         tout += prods; boutiques += bts
         print(f"{n:10} pubs lues {lues:5}  produits {len(prods):3}  boutiques {len(bts):3} {parpays} {st}", flush=True)
+    sauver_memoire()
     # Ancien annuaire : 200 boutiques par nuit, les moins récemment vérifiées d'abord (liste donnée par le serveur).
     liste = []
     if URL and CLE and os.environ.get("ENVOYER"):
