@@ -313,6 +313,7 @@ class Demande:
     def __init__(self, q, pays="FR", image=None, concurrents=6, variantes=None):
         self.q, self.pays, self.image, self.concurrents = q, pays or "FR", image, concurrents or 6
         self.variantes = [str(v)[:50] for v in (variantes or []) if v][:3]
+        self.partiel = None   # 13/12/2026 : fonction async appelée avec un 1er résultat (avant l'ouverture des annonceurs)
 
 
 async def pubs(d):
@@ -340,10 +341,30 @@ async def pubs(d):
         for a in trouvees:
             if a["pageId"] and site_de(a): compte[a["pageId"]] = compte.get(a["pageId"], 0) + 1
         ids = [i for i, _ in sorted(compte.items(), key=lambda x: -x[1])[: (25 if pays == "ALL" else max(1, min(d.concurrents + 6, 16)))]]
+        # 1er affichage (≈ 15 s) : les annonceurs trouvés, avec leurs pubs sur le produit ; fiches, prix et autres pubs suivent.
+        if d.partiel:
+            try:
+                prem = {}
+                for a in trouvees:
+                    st = site_de(a)
+                    if not st or PAS_BOUTIQUE.search(st): continue
+                    g = prem.setdefault(st, {"pageId": a["pageId"], "pages": [a["pageId"]], "page": a["page"], "site": st, "pubs": [], "fiche": None, "pays": None})
+                    g["pubs"].append(a)
+                lc = []
+                for g in prem.values():
+                    l = sorted(g["pubs"], key=lambda a: -(a["jours"] or 0))
+                    lc.append({**g, "pubs": l, "nbPubs": len(l), "surLeProduit": len(l), "plusAncienne": max([a["jours"] or 0 for a in l] or [0]),
+                               "maxVersions": max([a["versions"] for a in l] or [1])})
+                lc.sort(key=lambda c: -(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5)))
+                await d.partiel({"q": q, "pays": pays, "variantes": d.variantes, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": lc[:20],
+                                 "pubsProduit": sorted(trouvees, key=lambda a: -(a["jours"] or 0))[:60], "partiel": True,
+                                 "temps": {"recherche": round(t1 - t0, 1), "total": round(time.time() - t0, 1)}})
+            except Exception as e:
+                print("partiel :", type(e).__name__, flush=True)
         parPage = {i: {} for i in ids}
-        sem_p = asyncio.Semaphore(8)              # 8 pages d'annonceurs ouvertes en même temps
+        sem_p = asyncio.Semaphore(12)             # 12 pages d'annonceurs ouvertes en même temps
         async def lire_annonceur(i):
-            async with sem_p: await lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=page&view_all_page_id={i}", parPage[i], defile=2, maxi=90)
+            async with sem_p: await lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=page&view_all_page_id={i}", parPage[i], defile=1, maxi=60)
         await asyncio.gather(*(lire_annonceur(i) for i in ids))
         t2 = time.time()
         # Photo du membre : ressemblance avec l'image de chaque pub et de chaque fiche produit.

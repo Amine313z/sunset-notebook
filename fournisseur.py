@@ -25,7 +25,7 @@ def empreintes_dino(images):
             out.append((v / v.norm(dim=-1, keepdim=True)).numpy())
     return np.concatenate(out)
 
-ALI = asyncio.Semaphore(1)   # une recherche AliExpress à la fois, pour ne pas surcharger le site
+ALI = asyncio.Semaphore(2)   # 2 pages AliExpress à la fois au plus (13/12/2026 : les 2 noms d'un même produit en parallèle)
 CACHE = {}
 REGIONS = {"FR": ("fra", "EUR", "fr_FR"), "BE": ("fra", "EUR", "fr_FR"), "CH": ("fra", "CHF", "fr_FR"), "CA": ("usa", "CAD", "en_US"),
            "US": ("usa", "USD", "en_US"), "GB": ("uk", "GBP", "en_US"), "AU": ("aus", "AUD", "en_US"), "DE": ("deu", "EUR", "de_DE"),
@@ -57,9 +57,14 @@ async def recherche_ali(q, pays):
         await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
         slug = re.sub(r"[^a-z0-9]+", "-", moteur.norm(q)).strip("-")
         await page.goto(f"https://www.aliexpress.com/w/wholesale-{slug}.html", wait_until="domcontentloaded", timeout=45000)
-        await page.wait_for_timeout(2500)
-        if "punish" in page.url or "captcha" in (await page.title()).lower(): return None
-        return await page.evaluate(JS_LISTE)
+        l = []
+        for _ in range(14):                       # 13/12/2026 : lit dès que la liste est là (0,3 s) au lieu d'attendre 2,5 s fixes
+            await page.wait_for_timeout(300)
+            if "punish" in page.url: return None
+            l = await page.evaluate(JS_LISTE)
+            if l: break
+        if not l and "captcha" in (await page.title()).lower(): return None
+        return l
     except Exception:
         return None
     finally:
@@ -87,27 +92,35 @@ async def trouver(d):
     if cle in CACHE and time.time() - CACHE[cle][0] < 86400: return CACHE[cle][1]
     t0 = time.time()
     # Deux recherches (nom précis, puis nom plus large), l'une après l'autre ; tous les résultats sont comparés.
-    listes = []
-    async with ALI:
-        for rq in requetes:
-            listes.append(await recherche_ali(rq, pays))
-            await asyncio.sleep(1.5)
+    async def une(rq):
+        async with ALI: return await recherche_ali(rq, pays)
+    t_refs = asyncio.ensure_future(asyncio.gather(*(moteur.charger_image(s) for s in refs_src)))   # photos du concurrent pendant la recherche
+    listes = list(await asyncio.gather(*(une(rq) for rq in requetes)))
     bloque = all(l is None for l in listes)
     items, vus = [], set()
     for l in listes:
         for x in (l or []):
             if x["id"] not in vus: vus.add(x["id"]); items.append(x)
     res = {"q": q, "pays": pays, "bloque": bloque, "lus": len(items), "produits": []}
-    refs = [x for x in await asyncio.gather(*(moteur.charger_image(s) for s in refs_src)) if x is not None]
+    refs = [x for x in await t_refs if x is not None]
     if items and refs:
-        items = items[:70]   # 13/12/2026 : 70 produits × 2 photos au lieu de 110 × 3 (deux fois plus rapide, les bons sont en tête des résultats)
-        # Chaque photo du concurrent contre chaque photo du produit AliExpress (4 au plus) : on garde la meilleure paire.
-        # Une seule photo (souvent une image avec du texte) classe mal ; plusieurs photos retrouvent le même produit.
-        srcs = [(i, lien_image(u)) for i, x in enumerate(items) for u in (x.get("photos") or [x.get("image")])[:2] if u]
+        items = items[:80]
+        vr = moteur.empreintes(refs)
+        # 13/12/2026, en 2 temps : 1) tri rapide sur la photo principale de chaque produit (CLIP seul) ;
+        # 2) comparaison fine (3 photos, CLIP + DINOv2) sur les 15 meilleurs seulement.
+        p1 = [(i, lien_image(x.get("image") or (x.get("photos") or [None])[0])) for i, x in enumerate(items)]
+        im1 = await asyncio.gather(*(moteur.charger_image(u) for _, u in p1 if u))
+        ok1 = [(i, im) for (i, u), im in zip([t for t in p1 if t[1]], im1) if im is not None]
+        if ok1:
+            v1 = np.concatenate([moteur.empreintes([im for _, im in ok1[k:k + 32]]) for k in range(0, len(ok1), 32)])
+            s1 = (v1 @ vr.T).max(axis=1)
+            garde = {i for (i, _), _s in sorted(zip(ok1, s1), key=lambda z: -z[1])[:15]}
+        else:
+            garde = set(range(min(15, len(items))))
+        srcs = [(i, lien_image(u)) for i, x in enumerate(items) if i in garde for u in (x.get("photos") or [x.get("image")])[:3] if u]
         imgs = await asyncio.gather(*(moteur.charger_image(u) for _, u in srcs))
         ok = [(i, im) for (i, _), im in zip(srcs, imgs) if im is not None]
         if ok:
-            vr = moteur.empreintes(refs)
             vi = np.concatenate([moteur.empreintes([im for _, im in ok[k:k + 32]]) for k in range(0, len(ok), 32)])
             sims = (vi @ vr.T).max(axis=1)
             dims = (empreintes_dino([im for _, im in ok]) @ empreintes_dino(refs).T).max(axis=1)

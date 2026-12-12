@@ -15,7 +15,12 @@ async def traiter(c, dem):
         try: var = await asyncio.to_thread(noms.autres_noms, dem.get("q") or "", "FR" if (dem.get("pays") or "ALL") == "ALL" else dem.get("pays"), None, var[0] if var else None)
         except Exception as e: print("noms :", type(e).__name__, flush=True)
         var = list(dict.fromkeys(v.lower() for v in var))[:3]
-        res = await moteur.pubs(moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), var[:3]))
+        dm = moteur.Demande(dem.get("q"), dem.get("pays"), dem.get("image"), dem.get("concurrents"), var[:3])
+        async def partiel(r):
+            try: await c.post(URL + "/api/admin/pubs/partiel", json={"id": dem["id"], "resultat": r}, headers=H)
+            except Exception: pass
+        dm.partiel = partiel
+        res = await moteur.pubs(dm)
         corps = {"id": dem["id"], "resultat": res}
     except Exception as e:
         print("erreur :", type(e).__name__, flush=True); corps = {"id": dem["id"], "erreur": str(e)[:300]}
@@ -60,7 +65,7 @@ async def main():
     await moteur.demarrer()
     taches = set()
     async with httpx.AsyncClient(timeout=20) as c:
-        fourn = asyncio.create_task(boucle_fourn(c))
+        fourn = asyncio.gather(boucle_fourn(c), boucle_fourn(c))   # 13/12/2026 : 2 recherches fournisseur en même temps
         while time.time() < FIN:
             try:
                 if len(taches) < 3:

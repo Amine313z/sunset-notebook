@@ -11,7 +11,10 @@ async def main():
         r0 = await moteur.pubs(moteur.Demande(q, pays, None, 6, var))
         photo = next(((c.get("fiche") or {}).get("photos") or [None])[0] for c in r0["concurrents"][2:] if (c.get("fiche") or {}).get("photos"))
         print("photo d'essai :", photo); moteur.CACHE.clear()
-    r = await moteur.pubs(moteur.Demande(q, pays, photo, 6, var))
+    import time as _t; t0 = _t.time(); dm = moteur.Demande(q, pays, photo, 6, var)
+    async def partiel(r): print(f"1er affichage après {_t.time()-t0:.1f} s : {len(r['concurrents'])} concurrents", flush=True)
+    dm.partiel = partiel
+    r = await moteur.pubs(dm)
     print(f"{q} ({pays}) : {r['pubsTrouvees']} pubs sur le produit, temps {r['temps']}")
     for c in r["concurrents"]:
         f = c.get("fiche") or {}
