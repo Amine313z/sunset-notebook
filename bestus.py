@@ -11,18 +11,18 @@ import moteur
 # Mots de recherche US par niche (anglais). Choix Monark (à valider) : larges, pour ramener des produits variés.
 NICHES = {
     "maison": ["home gadget", "home organization", "led lamp", "cleaning tool"],
-    "cuisine": ["kitchen gadget", "kitchen tool"],
-    "animaux": ["dog accessories", "cat toy", "pet grooming"],
+    "cuisine": ["kitchen gadget", "kitchen tool", "cooking gadget", "kitchen organizer"],
+    "animaux": ["dog accessories", "cat toy", "pet grooming", "dog toy", "pet hair remover"],
     "beaute": ["face massager", "hair tool", "beauty device"],
     "sport": ["home workout", "fitness equipment", "posture"],
-    "voiture": ["car accessories", "car gadget"],
-    "bebe": ["baby essentials", "baby gadget"],
-    "gadgets": ["useful gadget", "tech gadget"],
-    "bureau": ["desk accessories", "gaming accessories"],
-    "jardin": ["garden tool", "outdoor solar light"],
+    "voiture": ["car accessories", "car gadget", "car cleaning", "car organizer"],
+    "bebe": ["baby essentials", "baby gadget", "baby sleep", "toddler toy"],
+    "gadgets": ["useful gadget", "tech gadget", "phone accessories", "smart gadget"],
+    "bureau": ["desk accessories", "gaming accessories", "desk setup", "office gadget"],
+    "jardin": ["garden tool", "outdoor solar light", "garden gadget", "backyard"],
     "sommeil": ["sleep pillow", "neck pillow", "sleep better"],
 }
-NICHES["mode"] = ["women accessories", "jewelry", "handbag"]
+NICHES["mode"] = ["women accessories", "jewelry", "handbag", "women clothing", "sunglasses"]
 # Mêmes niches lues en France (boutiques de Concurrents).
 NICHES_FR = {
     "maison": ["rangement maison", "lampe led", "nettoyage maison"], "cuisine": ["ustensile cuisine", "gadget cuisine"],
