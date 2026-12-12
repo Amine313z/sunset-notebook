@@ -2,7 +2,7 @@
 Lecture de la bibliothèque publique de pubs (même méthode que moteur.py). Rien n'est acheté, aucune connexion.
 Utilisation : python bestus.py [niches séparées par des virgules] -> bestus.json (ENVOYER=1 : envoi au serveur Monark)
 """
-import asyncio, json, os, re, sys, time
+import asyncio, json, os, random, re, sys, time
 from urllib.parse import quote, urlparse
 
 import httpx, numpy as np
@@ -53,7 +53,30 @@ PAS_ECOM = re.compile(r"\b(gym|gyms|health club|fitness club|studio|studios|clin
                       r"supply co|manufacturing|contractor|plumbing|hvac|roofing|dealership|church|university|school|hospital)\b", re.I)
 RARES_PAR_NICHE = 15  # boutiques US par niche dont le produit est cherché en Europe (le reste garde son classement normal)
 # Pays lus en plus des États-Unis : Amérique, Europe, Asie (pays où les pubs sont surtout en anglais pour l'Asie).
-PAYS_SCAN = ["CA", "FR", "GB", "DE", "ES", "IT", "SG", "PH", "MY"]
+TOUS_PAYS = ["CA", "FR", "GB", "DE", "ES", "IT", "SG", "PH", "MY"]
+# 13/12 : Meta bloque après ~300 pages d'affilée. Chaque nuit : US + 3 pays à tour de rôle (tout est couvert en 3 nuits).
+_tour = (int(time.time() // 86400)) % 3
+PAYS_SCAN = TOUS_PAYS[_tour * 3:_tour * 3 + 3]
+ETAT = {"vides": 0, "pause": False, "bloque": False, "pages": 0}
+
+
+async def lire(url, brut):
+    """Lecture d'une page de la bibliothèque avec pauses ; si Meta renvoie des pages vides à la suite, pause 10 min puis arrêt propre."""
+    if ETAT["bloque"]: return
+    avant = len(brut)
+    await moteur.lire_page(url, brut)
+    ETAT["pages"] += 1
+    await asyncio.sleep(random.uniform(1.5, 3.5))
+    if len(brut) > avant: ETAT["vides"] = 0; return
+    ETAT["vides"] += 1
+    if ETAT["vides"] >= 12:
+        if not ETAT["pause"]:
+            print(f"Meta : {ETAT['vides']} pages vides de suite après {ETAT['pages']} pages, pause 10 min", flush=True)
+            ETAT["pause"], ETAT["vides"] = True, 0
+            await asyncio.sleep(600)
+        else:
+            print(f"Meta bloque toujours après {ETAT['pages']} pages : arrêt des lectures pour cette nuit", flush=True)
+            ETAT["bloque"] = True
 MOTS_TRAD = {}
 JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
 PAR_NICHE = 12           # produits gardés par niche
@@ -103,9 +126,9 @@ async def lire_niche(niche, mots, pays="US"):
     for m in mots:
         base = f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(m)}&search_type=keyword_unordered"
         urls += [base + "&media_type=all", base + "&media_type=video"]
-    sem = asyncio.Semaphore(3)
+    sem = asyncio.Semaphore(2)
     async def une(u):
-        async with sem: await moteur.lire_page(u, brut)
+        async with sem: await lire(u, brut)
     await asyncio.gather(*(une(u) for u in urls))
     pubs = [moteur.propre(a) for a in brut.values()]
     groupes = {}
@@ -166,12 +189,12 @@ def traduire(noms):
 
 async def en_europe(p, trad, vref):
     """Pubs actives en FR, DE, ES, IT sur le même produit : nom traduit dans la pub ET photo très proche (CLIP)."""
-    res, sem = {}, asyncio.Semaphore(3)
+    res, sem = {}, asyncio.Semaphore(2)
     async def pays(code):
         q = (trad.get(code.lower()) or p["nom"]).strip()
         brut = {}
         async with sem:
-            await moteur.lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={code}&q={quote(q)}&media_type=all&search_type=keyword_unordered", brut)
+            await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={code}&q={quote(q)}&media_type=all&search_type=keyword_unordered", brut)
         racs = [r for r in (moteur.racines(q), moteur.racines(p["nom"])) if r]
         l = [moteur.propre(a) for a in brut.values()]
         l = [a for a in l if moteur.pertinente(a, racs) and a.get("image")][:12]
@@ -189,16 +212,18 @@ async def en_europe(p, trad, vref):
 
 async def annuaire(liste):
     """Pubs actives des boutiques de l'ancien annuaire (recherche de leur adresse dans la bibliothèque, tous pays)."""
-    sem, out = asyncio.Semaphore(3), []
+    sem, out = asyncio.Semaphore(2), []
     async def une(b):
         brut = {}
         hote = urlparse(b["origine"]).hostname.removeprefix("www.")
         async with sem:
-            await moteur.lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered", brut)
+            await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered", brut)
         l = [a for a in (moteur.propre(x) for x in brut.values()) if (moteur.site_de(a) or "").removeprefix("www.") == hote]
         l.sort(key=lambda a: -(a["jours"] or 0))
         r = {"origine": b["origine"], "niche": b["niche"], "pays": b.get("pays") or "", "page": l[0]["page"] if l else None,
              "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": len(brut)}
+        # Recherche vide ou Meta bloqué : on ne sait pas (-1), la boutique n'est PAS notée « sans pub ».
+        if not brut or ETAT["bloque"]: r["nbPubs"] = -1 if not l else r["nbPubs"]
         if l: r["pubs"] = [creative(x) for x in l if x.get("image")][:6]
         if l: r["produit"] = {"titre": titre_pub(l[0]), "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
         out.append(r)
@@ -232,17 +257,18 @@ async def remplacer(verifiees, boutiques):
         except Exception: manques = {}
     else:  # essai : manque = boutiques masquées de ce passage
         for b in verifiees:
-            if not b["nbPubs"]: manques[b["niche"]] = manques.get(b["niche"], 0) + 1
+            if b["nbPubs"] == 0: manques[b["niche"]] = manques.get(b["niche"], 0) + 1
     deja = {b["origine"] for b in boutiques} | {b["origine"] for b in verifiees}
     for niche_a, b in list(manques.items()): manques[niche_a] = b - sum(1 for x in boutiques if x["niche"] == niche_a)
     robot = {v: k for k, v in ANNUAIRE.items() if k != "sommeil"}
     plus = []
     for niche_a, manque in manques.items():
-        if manque <= 0 or niche_a not in PLUS: continue
+        if manque <= 0 or niche_a not in PLUS or ETAT["bloque"]: continue
+        manque = min(manque, 15)  # au plus 15 remplaçantes par niche et par nuit (le reste les nuits suivantes)
         trouve = 0
         for us, fr in PLUS[niche_a]:
             if trouve >= manque: break
-            for mot, pays in ((us, "US"), (fr, "FR"), (us, "GB"), (us, "CA"), (us, "SG")):
+            for mot, pays in ((us, "US"), (fr, "FR"), (us, "GB")):
                 _, _, bts = await lire_niche(robot[niche_a], [mot], pays)
                 for b in bts:
                     if b["origine"] not in deja and trouve < manque:
