@@ -71,7 +71,7 @@ def propre(a):
             "lienMeta": f"https://www.facebook.com/ads/library/?id={a['ad_archive_id']}"}
 
 
-async def lire_page(url, pubs, defile=0, maxi=200):
+async def lire_page(url, pubs, defile=0, maxi=200, pret=None):
     """Lit une page de la bibliothèque. defile > 0 : fait défiler la liste pour charger les pubs suivantes
     (réponses de Meta captées au passage) ; s'arrête dès que plus rien n'arrive ou à maxi pubs."""
     nav = await navigateur()
@@ -95,6 +95,7 @@ async def lire_page(url, pubs, defile=0, maxi=200):
             html = await page.content()
             if '"collated_results"' in html: break
         extraire(html, pubs)
+        if pret: asyncio.ensure_future(pret())   # 13/12/2026 : 1er affichage dès la 1re page lue (≈ 5 s)
         vides = 0
         for _ in range(defile):
             if len(pubs) >= maxi: break
@@ -360,10 +361,44 @@ async def pubs(d):
         variantes = ["&media_type=all&search_type=keyword_unordered", "&media_type=image&search_type=keyword_unordered",
                      "&media_type=video&search_type=keyword_unordered", "&media_type=all&search_type=keyword_exact_phrase"]
         autres = [f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(v)}&media_type=all&search_type=keyword_unordered" for v in d.variantes]
-        await asyncio.gather(*(lire_page(u, brut, defile=6) for u in [base + v for v in variantes] + autres))
-        # Racines du nom du membre + des noms vendeurs (traductions, orthographes) d'au moins 2 mots (un seul mot = trop large).
         r0 = racines(q)
         rac = [r0] + [r for r in (racines(v) for v in d.variantes) if len(r) >= min(2, len(r0))]
+        envoye = {"ok": False}
+        async def envoyer_partiel(instant, force=False):
+            """1er affichage : les annonceurs trouvés avec leurs pubs sur le produit (triés par ressemblance si photo)."""
+            if envoye["ok"] or not d.partiel: return
+            try:
+                tr = [propre(a) for a in instant.values()]
+                for a in tr: a["surProduit"] = pertinente(a, rac)
+                tr = [a for a in tr if a["surProduit"]]
+                prem = {}
+                for a in tr:
+                    st = site_de(a)
+                    if not st or PAS_BOUTIQUE.search(st): continue
+                    g = prem.setdefault(st, {"pageId": a["pageId"], "pages": [a["pageId"]], "page": a["page"], "site": st, "pubs": [], "fiche": None, "pays": None})
+                    g["pubs"].append(a)
+                if not prem or envoye["ok"] or (len(prem) < 3 and not force): return   # au moins 3 concurrents, sinon la page suivante
+                envoye["ok"] = True
+                lc = []
+                for g in prem.values():
+                    l = sorted(g["pubs"], key=lambda a: -(a["jours"] or 0))
+                    lc.append({**g, "pubs": l, "nbPubs": len(l), "surLeProduit": len(l), "plusAncienne": max([a["jours"] or 0 for a in l] or [0]),
+                               "maxVersions": max([a["versions"] for a in l] or [1])})
+                lc.sort(key=lambda c: -(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5)))
+                lc = lc[:20]
+                if d.image:
+                    ref0 = await charger_image(d.image)
+                    if ref0 is not None:
+                        await noter_photos(lc, ref0)
+                        lc.sort(key=lambda c: -(c.get("ressemblance") or 0))
+                await d.partiel({"q": q, "pays": pays, "variantes": d.variantes, "pubsTrouvees": len(tr), "pubsLues": len(instant), "concurrents": lc,
+                                 "pubsProduit": sorted(tr, key=lambda a: -(a["jours"] or 0))[:60], "partiel": True,
+                                 "temps": {"recherche": round(time.time() - t0, 1), "total": round(time.time() - t0, 1)}})
+            except Exception as e:
+                envoye["ok"] = False
+                print("partiel :", type(e).__name__, e, flush=True)
+        urls = [base + v for v in variantes] + autres
+        await asyncio.gather(*(lire_page(u, brut, defile=6, pret=(lambda: envoyer_partiel(dict(brut)))) for u in urls))
         trouvees = [propre(a) for a in brut.values()]
         for a in trouvees: a["surProduit"] = pertinente(a, rac)
         lues = len(trouvees)
@@ -374,35 +409,7 @@ async def pubs(d):
         for a in trouvees:
             if a["pageId"] and site_de(a): compte[a["pageId"]] = compte.get(a["pageId"], 0) + 1
         ids = [i for i, _ in sorted(compte.items(), key=lambda x: -x[1])[: (25 if pays == "ALL" else max(1, min(d.concurrents + 6, 16)))]]
-        # 1er affichage (≈ 15 s) : les annonceurs trouvés, avec leurs pubs sur le produit ; fiches, prix et autres pubs suivent.
-        if d.partiel:
-            try:
-                prem = {}
-                for a in trouvees:
-                    st = site_de(a)
-                    if not st or PAS_BOUTIQUE.search(st): continue
-                    g = prem.setdefault(st, {"pageId": a["pageId"], "pages": [a["pageId"]], "page": a["page"], "site": st, "pubs": [], "fiche": None, "pays": None})
-                    g["pubs"].append(a)
-                lc = []
-                for g in prem.values():
-                    l = sorted(g["pubs"], key=lambda a: -(a["jours"] or 0))
-                    lc.append({**g, "pubs": l, "nbPubs": len(l), "surLeProduit": len(l), "plusAncienne": max([a["jours"] or 0 for a in l] or [0]),
-                               "maxVersions": max([a["versions"] for a in l] or [1])})
-                lc.sort(key=lambda c: -(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5)))
-                if d.image:   # 13/12/2026 : avec photo, le 1er affichage est déjà trié par ressemblance (quelques secondes)
-                    try:
-                        ref0 = await charger_image(d.image)
-                        if ref0 is not None:
-                            lc = lc[:20]
-                            await noter_photos(lc, ref0)
-                            lc.sort(key=lambda c: -(c.get("ressemblance") or 0))
-                    except Exception as e:
-                        print("partiel photo :", type(e).__name__, flush=True)
-                await d.partiel({"q": q, "pays": pays, "variantes": d.variantes, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": lc[:20],
-                                 "pubsProduit": sorted(trouvees, key=lambda a: -(a["jours"] or 0))[:60], "partiel": True,
-                                 "temps": {"recherche": round(t1 - t0, 1), "total": round(time.time() - t0, 1)}})
-            except Exception as e:
-                print("partiel :", type(e).__name__, flush=True)
+        if not envoye["ok"]: await envoyer_partiel(dict(brut), True)   # aucune page n'avait encore de concurrent : 1er affichage maintenant
         parPage = {i: {} for i in ids}
         sem_p = asyncio.Semaphore(25)             # 13/12/2026 : toutes les pages d'annonceurs en même temps (une vague, ~3 fois plus vite)
         async def lire_annonceur(i):
