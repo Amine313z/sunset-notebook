@@ -6,6 +6,7 @@ on:
     inputs:
       niche: { description: "une seule niche (vide = toutes)", default: '' }
       appliquer: { description: "1 = retirer vraiment, 0 = rapport seulement", default: '1' }
+      nouveau: { description: "1 = aussi ranger dans la bonne niche et retirer les grandes marques", default: '0' }
 concurrency: { group: tri, cancel-in-progress: false }
 jobs:
   t:
@@ -20,6 +21,7 @@ jobs:
         env:
           NICHE: ${{ inputs.niche || '' }}
           APPLIQUER: ${{ inputs.appliquer || '1' }}
+          NOUVEAU: ${{ inputs.nouveau || '0' }}
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
       - uses: actions/upload-artifact@v4

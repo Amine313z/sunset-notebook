@@ -44,15 +44,22 @@ for k, v in ANNUAIRE.items(): CLE_DE.setdefault(v, []).append(k)   # maison -> [
 CADEAU = ("gift card", "carte cadeau", "shipping protection", "insurance", "route ", "warranty", "tip")
 
 
+# 14/12/2026 (Amine) : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
+# généraliste ou grande enseigne, pas une boutique de niche comme ses exemples (fontaine à chat, correcteur de posture...).
+GROS_CATALOGUE = 250
+NOUVEAU = os.environ.get("NOUVEAU") == "1"   # rangement + grandes marques : appliqués seulement avec NOUVEAU=1 (validé par Amine)
+
+
 async def produits_de(b, sem):
     p = b.get("produit") or {}
-    if p.get("image"): return [(p["image"], p.get("titre") or "")]
     async with sem:
         try:
-            r = await moteur.CLIENT.get(b["origine"] + "/products.json?limit=8", timeout=20)
+            r = await moteur.CLIENT.get(b["origine"] + "/products.json?limit=250", timeout=25)
             l = r.json().get("products", []) if r.status_code == 200 else []
         except Exception:
             l = []
+    b["_catalogue"] = len(l) if l else None
+    if p.get("image"): return [(p["image"], p.get("titre") or "")]
     out = []
     for x in l:
         t = x.get("title") or ""
@@ -67,15 +74,20 @@ async def juger(b, sem):
     cles = CLE_DE.get(b["niche"], [])
     if not prods or not cles: return None
     imgs = await asyncio.gather(*(moteur.charger_image(src) for src, _ in prods))
-    oui, tops = 0, []
+    oui, tops, ailleurs = 0, [], {}
     for im, (_, t) in zip(imgs, prods):
         if im is None: continue
         best = scores_niches(moteur.empreintes([im])[0], t)
         top = max(best, key=best.get)
         if any(dans_niche(best, c) for c in cles) or (top != "hors" and mot_de_niche(t, b["niche"])): oui += 1
-        tops.append((max(best, key=best.get), t[:60]))
+        # Autre niche de l'annuaire où ce produit irait (photo dans la niche ET un mot du nom qui le confirme).
+        v = ANNUAIRE.get(top)
+        if v and v != b["niche"] and dans_niche(best, top) and mot_de_niche(t, v): ailleurs[v] = ailleurs.get(v, 0) + 1
+        tops.append((top, t[:60]))
     if not tops: return None
-    return {"ok": oui > 0, "tops": tops}
+    vers = max(ailleurs, key=ailleurs.get) if ailleurs and not oui and ailleurs[max(ailleurs, key=ailleurs.get)] * 2 >= len(tops) else None
+    gros = (b.get("_catalogue") or 0) >= GROS_CATALOGUE
+    return {"ok": oui > 0 and not gros, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
 
 
 async def main():
@@ -94,8 +106,16 @@ async def main():
             if v is None: inconnu += 1; continue
             if v["ok"]: garde += 1; continue
             raison = ", ".join(f"{t} ({k})" for k, t in v["tops"])
-            retirer.append({"origine": b["origine"], "niche": b["niche"], "raison": raison})
-            rapport.append(f"{b['niche']:16} {b['origine']:45} {raison}")
+            x = {"origine": b["origine"], "niche": b["niche"], "raison": raison}
+            if v["gros"]: x["raison"] = f"grande marque ou boutique généraliste ({b.get('_catalogue')} produits ou plus) : " + raison
+            elif v["vers"]: x["vers"] = v["vers"]; x["raison"] = f"rangée dans {v['vers']} : " + raison
+            if not NOUVEAU:
+                # Règles du 13/12 seulement (retrait si hors niche) ; les nouvelles décisions sont affichées pour validation.
+                if v["gros"] or v["vers"]: rapport.append(f"(essai) {b['niche']:16} {b['origine']:45} {x['raison']}")
+                if v["dans"]: garde += 1; continue
+                x = {"origine": b["origine"], "niche": b["niche"], "raison": raison}
+            retirer.append(x)
+            rapport.append(f"{b['niche']:16} {b['origine']:45} {x['raison']}")
         print(f"{i + len(lot)}/{len(bts)} : gardées {garde}, hors niche {len(retirer)}, illisibles {inconnu}", flush=True)
     print("\n".join(rapport), flush=True)
     json.dump(retirer, open("tri.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
