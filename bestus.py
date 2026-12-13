@@ -455,7 +455,13 @@ async def main():
     tr = traduire(noms)
     for pays, code in (("DE", "de"), ("ES", "es"), ("IT", "it")):
         MOTS_TRAD[pays] = {n: [tr.get(m, {}).get(code) or m for m in NICHES[n][:2]] for n in niches}
+    # 13/12/2026 : Meta bloque après ~225 pages ; les niches lues depuis le plus longtemps passent en premier (avant : toujours le même ordre,
+    # les 6 dernières niches n'étaient jamais lues). Ordre gardé dans la mémoire (clé « _ordre »).
+    ordre = MEMOIRE.get("_ordre", {}).get("niches", {})
+    niches.sort(key=lambda n: ordre.get(n, 0))
+    print("ordre :", ", ".join(niches), flush=True)
     for n in niches:
+        if ETAT["bloque"]: print(n.ljust(10), "pas lue (Meta bloque) : passera en premier la prochaine fois", flush=True); continue
         prods, lues, bts = await lire_niche(n, NICHES[n], "US")
         vus, parpays = {b["origine"] for b in bts}, {"US": len(bts)}
         for pays in PAYS_SCAN:
@@ -471,6 +477,9 @@ async def main():
             if not u or g["score"] > u["score"]: uniq[g["cle"]] = g
         prods, st = await finaliser(n, list(uniq.values()), CACHE_BOUT)
         bts = await filtrer_boutiques(n, bts)
+        if lues > 0 and not ETAT["bloque"]:
+            MEMOIRE["_ordre"] = {"t": time.time(), "niches": {**MEMOIRE.get("_ordre", {}).get("niches", {}), n: time.time()}}
+            sauver_memoire()
         resume[n] = {"pubsLues": lues, "produits": len(prods), "boutiques": len(bts), "parPays": parpays, **st}
         tout += prods; boutiques += bts
         print(f"{n:10} pubs lues {lues:5}  produits {len(prods):3}  boutiques {len(bts):3} {parpays} {st}", flush=True)
