@@ -21,10 +21,10 @@ for k, l in PLUS_ETIQ.items(): bestus.ETIQUETTES[k] = bestus.ETIQUETTES[k] + l
 MOTS = {
     "jardin": "garden jardin garten giardino jardín hose tuyau arrosage watering sprinkler lawn pelouse mower tondeuse seed graine semence planter plante plant pot greenhouse serre shed abri patio outdoor extérieur solar solaire pool piscine hydropon grow light compost mulch pruner secateur sécateur débroussailleuse trimmer rake râteau shovel pelle bulb bulbe tomato tomate olive potting rempotage bbq grill barbecue irrigation weed tunnel bonsai timer nozzle sprayer pulvérisateur",
     "maison": "home maison lamp lampe decor déco storage rangement cleaning nettoyage vacuum aspirateur candle bougie vase cushion coussin pillow oreiller blanket couverture rug tapis curtain rideau furniture meuble bed towel serviette mop organizer shelf étagère",
-    "cuisine": "kitchen cuisine cook cuisson knife couteau pan poêle casserole blender mixeur coffee café grill bbq utensil ustensile baking pâtisserie cutting",
+    "cuisine": "kitchen cuisine cook cuisson knife couteau pan poêle casserole blender mixeur coffee café grill bbq utensil ustensile baking pâtisserie cutting opener ouvre-boîte container contenant lunch tupperware",
     "animaux": "dog chien cat chat pet animal collar collier leash laisse litter litière aquarium bird oiseau puppy chiot kitten horse cheval harness harnais",
     "beaute-outils": "hair cheveux skin peau beauty beauté makeup maquillage nail ongle brush brosse curl boucle straightener lisseur dryer sèche serum sérum face visage lash cils massag",
-    "sport-fitness": "fitness gym workout yoga dumbbell haltère kettlebell resistance élastique pilates running bike vélo training entraînement muscle rower rameur treadmill sport",
+    "sport-fitness": "fitness gym workout yoga dumbbell haltère kettlebell resistance élastique pilates running bike vélo training entraînement muscle rower rameur treadmill sport push-up pushup massage massager",
     "voiture": "car voiture auto vehicle véhicule tesla dashcam seat siège steering volant tire pneu windshield pare-brise truck moto",
     "bebe": "baby bébé infant nourrisson toddler stroller poussette diaper couche nursery kid enfant crib berceau pacifier tétine biberon",
     "gadgets-tech": "phone téléphone iphone charger chargeur usb wireless bluetooth smart led camera caméra speaker enceinte headphone écouteur drone gadget magsafe tablet laptop",
