@@ -54,7 +54,7 @@ PAS_ECOM = re.compile(r"\b(gym|gyms|health club|fitness club|studio|studios|clin
                       r"supply co|manufacturing|contractor|plumbing|hvac|roofing|dealership|church|university|school|hospital)\b", re.I)
 RARES_PAR_NICHE = 15  # boutiques US par niche dont le produit est cherché en Europe (le reste garde son classement normal)
 # Pays lus en plus des États-Unis : Amérique, Europe, Asie (pays où les pubs sont surtout en anglais pour l'Asie).
-TOUS_PAYS = ["CA", "FR", "GB", "DE", "ES", "IT", "SG", "PH", "MY"]
+TOUS_PAYS = ["CA", "GB", "AU", "FR", "DE", "NL", "ES", "IT", "IE"]   # 13/12/2026 : anglophones et Europe seulement
 # 13/12 : Meta bloque après ~300 pages d'affilée. Chaque nuit : US + 3 pays à tour de rôle (tout est couvert en 3 nuits).
 _tour = (int(time.time() // 28800)) % 3   # 13/12 : 3 passages par jour, pays différents à chaque passage
 PAYS_SCAN = TOUS_PAYS[_tour * 3:_tour * 3 + 3]

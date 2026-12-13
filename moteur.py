@@ -246,6 +246,20 @@ def langue_pubs(textes):
     n = {k: len(re.findall(v, t)) for k, v in MOTS_LANGUE.items()}
     k = max(n, key=n.get); return k if n[k] >= 3 else None
 
+# 13/12/2026 (Amine : « que de l'anglais ou l'Europe ») : en recherche « tous pays », seuls les marchés anglophones et européens comptent.
+TLD_OK = set("eu fr be de es it nl pt ch at lu ie uk gb se no dk fi pl cz sk hu ro bg gr hr si ee lv lt is mt cy us ca au nz co io ai me tv gg so cc to".split())
+DEV_OK = set("EUR GBP USD CAD AUD NZD CHF SEK NOK DKK PLN CZK HUF RON BGN ISK".split())
+ECRITURE_HORS = re.compile(r"[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u0400-\u04FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
+
+def marche_vise(a):
+    """Pub d'un marché anglophone ou européen : écrite en alphabet latin et boutique sans adresse d'un autre pays (.ma, .tn, .sa…)."""
+    t = " ".join(x for x in [a.get("texte") or "", a.get("titre") or ""] if "{{" not in x)
+    lettres = [c for c in t if c.isalpha()]
+    if lettres and len(ECRITURE_HORS.findall(t)) > 0.1 * len(lettres): return False
+    h = (urlparse(a.get("lien") or "").hostname or a.get("site") or "").lower()
+    fin = h.rsplit(".", 1)[-1] if "." in h else ""
+    return not (len(fin) == 2 and fin not in TLD_OK)
+
 def pays_boutique(site, devise=None):
     """Pays probable d'une boutique : fin de l'adresse (.fr, .co.uk…), sinon sa devise ; euros sans adresse nationale = « EU »."""
     h = (urlparse(site if "//" in (site or "") else "https://" + (site or "")).hostname or "").lower()
@@ -370,7 +384,7 @@ async def pubs(d):
             try:
                 tr = [propre(a) for a in instant.values()]
                 for a in tr: a["surProduit"] = pertinente(a, rac)
-                tr = [a for a in tr if a["surProduit"]]
+                tr = [a for a in tr if a["surProduit"] and (pays != "ALL" or marche_vise(a))]
                 prem = {}
                 for a in tr:
                     st = site_de(a)
@@ -402,7 +416,7 @@ async def pubs(d):
         trouvees = [propre(a) for a in brut.values()]
         for a in trouvees: a["surProduit"] = pertinente(a, rac)
         lues = len(trouvees)
-        trouvees = [a for a in trouvees if a["surProduit"]]
+        trouvees = [a for a in trouvees if a["surProduit"] and (pays != "ALL" or marche_vise(a))]
         t1 = time.time()
         # Concurrents : les pages (vraies boutiques) qui font le plus de pubs sur ce produit, puis toutes leurs pubs actives.
         compte = {}
@@ -457,6 +471,9 @@ async def pubs(d):
         for c, f in zip(concurrents, fiches):
             c["fiche"] = f; c["pays"] = pays_boutique(c.get("site") or "", (f or {}).get("devise")) if pays == "ALL" else pays
             if pays == "ALL" and not c["pays"]: c["langue"] = langue_pubs([(a.get("texte") or "") + " " + (a.get("titre") or "") for a in c["pubs"][:10]])
+        if pays == "ALL":   # prix en dirhams, dinars, roupies… : boutique hors des marchés visés
+            concurrents = [c for c in concurrents if not ((c.get("fiche") or {}).get("devise") and (c["fiche"]["devise"] not in DEV_OK))
+                           and sum(marche_vise(a) for a in c["pubs"][:10]) >= min(len(c["pubs"][:10]), 10) / 2]
         # Une boutique ne reste que si le produit est au premier plan d'une de ses pubs, si sa fiche en parle,
         # ou si au moins un quart de ses pubs portent dessus (sinon : un mot cité au passage, autre métier).
         concurrents = [c for c in concurrents if any(forte(a, rac) for a in c["pubs"] if a["surProduit"])
