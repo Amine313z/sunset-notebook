@@ -61,32 +61,36 @@ async def traiter_fourn(c, dem):
 async def boucle_fourn(c):
     # Une recherche fournisseur à la fois (AliExpress) ; tourne à côté des analyses de pubs.
     while time.time() < FIN:
+        r = None
         try:
-            r = await c.get(URL + "/api/admin/fourn/prendre", headers=H)
+            r = await c.get(URL + "/api/admin/fourn/prendre", headers=H, timeout=40)
             dem = r.json().get("demande") if r.status_code == 200 else None
             if dem:
                 await traiter_fourn(c, dem); continue
         except Exception as e:
-            print("prendre fournisseur :", type(e).__name__, flush=True)
-        await asyncio.sleep(1)
+            print("prendre fournisseur :", type(e).__name__, flush=True); await asyncio.sleep(10)
+        # 13/12/2026 : le serveur attend lui-même jusqu'à 25 s ; si sa limite du jour est atteinte (réponse non 200), pause de 5 min.
+        if r is not None and r.status_code != 200: await asyncio.sleep(300)
 
 
 async def main():
     await moteur.demarrer()
     taches = set()
     async with httpx.AsyncClient(timeout=20) as c:
-        fourn = asyncio.gather(boucle_fourn(c), boucle_fourn(c))   # 13/12/2026 : 2 recherches fournisseur en même temps
+        fourn = asyncio.gather(boucle_fourn(c))   # 13/12/2026 soir : 1 boucle fournisseur par robot (limite de requêtes)
         while time.time() < FIN:
+            r = None
             try:
                 if len(taches) < 3:
-                    r = await c.get(URL + "/api/admin/pubs/prendre", headers=H)
+                    r = await c.get(URL + "/api/admin/pubs/prendre", headers=H, timeout=40)
                     dem = r.json().get("demande") if r.status_code == 200 else None
                     if dem:
                         t = asyncio.create_task(traiter(c, dem)); taches.add(t); t.add_done_callback(taches.discard)
                         continue
             except Exception as e:
-                print("prendre :", type(e).__name__, flush=True)
-            await asyncio.sleep(1)
+                print("prendre :", type(e).__name__, flush=True); await asyncio.sleep(10)
+            if len(taches) >= 3: await asyncio.sleep(1)
+            elif r is not None and r.status_code != 200: await asyncio.sleep(300)
         if taches: await asyncio.wait(taches, timeout=120)
         await asyncio.wait([fourn], timeout=90)
 
