@@ -511,8 +511,16 @@ async def main():
     print(f"fini : {len(tout)} produits, {sum(p['absentEurope'] for p in tout)} sans pub en Europe, {round(time.time() - t0)} s", flush=True)
     if URL and CLE and os.environ.get("ENVOYER"):
         async with httpx.AsyncClient(timeout=60) as c:
-            r = await c.post(URL + "/api/admin/bestus/rendre", json={"niches": list(resume), "produits": tout, "boutiques": boutiques + verifiees}, headers=H)
-            print("envoi serveur :", r.status_code, flush=True)
+            # 14/12/2026 : si Cloudflare refuse (limite du jour, 429), on réessaie toutes les 10 min pendant 2 h au lieu de perdre le passage.
+            for essai in range(13):
+                try: r = await c.post(URL + "/api/admin/bestus/rendre", json={"niches": list(resume), "produits": tout, "boutiques": boutiques + verifiees}, headers=H); code = r.status_code
+                except Exception as e: code = type(e).__name__
+                print("envoi serveur :", code, flush=True)
+                if code == 200 or essai == 12: break
+                await asyncio.sleep(600)
+            # 14/12/2026 : fournisseurs des best-sellers préparés à l'avance par les robots résidents (clic du membre immédiat).
+            try: print("fournisseurs à préparer :", (await c.post(URL + "/api/admin/fourn/preparer", json={}, headers=H)).json().get("ajoutes"), flush=True)
+            except Exception as e: print("préparation fournisseurs :", type(e).__name__, flush=True)
 
 if __name__ == "__main__":
     asyncio.run(main())
