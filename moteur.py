@@ -251,6 +251,8 @@ TLD_OK = set("eu fr be de es it nl pt ch at lu ie uk gb se no dk fi pl cz sk hu 
 DEV_OK = set("EUR GBP USD CAD AUD NZD CHF SEK NOK DKK PLN CZK HUF RON BGN ISK".split())
 ECRITURE_HORS = re.compile(r"[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u0400-\u04FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
 
+NOM_HORS = re.compile(r"afri|maroc|morocc|tunis|alger|algeri|dzair|egypt|misr|dubai|emirat|ksa|saudi|qatar|kuwait|oman|bahrain|jordan|liban|leban|iraq|libya|senegal|ivoire|cameroun|nigeria|ghana|kenya|india|pakistan|bangla")
+
 def marche_vise(a):
     """Pub d'un marché anglophone ou européen : écrite en alphabet latin et boutique sans adresse d'un autre pays (.ma, .tn, .sa…)."""
     t = " ".join(x for x in [a.get("texte") or "", a.get("titre") or ""] if "{{" not in x)
@@ -258,6 +260,7 @@ def marche_vise(a):
     if lettres and len(ECRITURE_HORS.findall(t)) > 0.1 * len(lettres): return False
     h = (urlparse(a.get("lien") or "").hostname or a.get("site") or "").lower()
     fin = h.rsplit(".", 1)[-1] if "." in h else ""
+    if NOM_HORS.search(h): return False
     return not (len(fin) == 2 and fin not in TLD_OK)
 
 def pays_boutique(site, devise=None):
