@@ -508,7 +508,7 @@ async def main():
         p["europe"] = await en_europe(p, trads.get(p["nom"]) or {}, vref)
         p["absentEurope"] = all(v["memeProduit"] == 0 for v in p["europe"].values())
     json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees, "temps": round(time.time() - t0)}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
-    print(f"fini : {len(tout)} produits, {sum(p['absentEurope'] for p in tout)} sans pub en Europe, {round(time.time() - t0)} s", flush=True)
+    print(f"fini : {len(tout)} produits, {sum(1 for p in tout if p.get('absentEurope'))} sans pub en Europe, {round(time.time() - t0)} s", flush=True)
     if URL and CLE and os.environ.get("ENVOYER"):
         async with httpx.AsyncClient(timeout=60) as c:
             # 14/12/2026 : si Cloudflare refuse (limite du jour, 429), on réessaie toutes les 10 min pendant 2 h au lieu de perdre le passage.
