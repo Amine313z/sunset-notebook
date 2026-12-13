@@ -3,6 +3,7 @@ on:
   schedule: [{ cron: '17 * * * *' }]
   workflow_dispatch:
 concurrency: { group: run, cancel-in-progress: false }
+permissions: { actions: write, contents: read }   # le gardien relance les robots oubliés
 jobs:
   run:
     # 13/12/2026 : deux robots en même temps (même file d'attente) : deux fois plus de membres servis en parallèle.
@@ -21,3 +22,6 @@ jobs:
         env:
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+          ROBOT: ${{ matrix.robot }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -1,7 +1,7 @@
 """Robot résident : prend les demandes en attente, les traite, renvoie le résultat. Tourne ~5 h 45."""
 import asyncio, os, time, traceback
 import httpx
-import moteur, fournisseur, noms
+import moteur, fournisseur, noms, gardien
 
 URL, CLE = os.environ["SERVEUR_URL"].rstrip("/"), os.environ["SERVEUR_CLE"]
 H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
@@ -76,6 +76,8 @@ async def boucle_fourn(c):
 async def main():
     await moteur.demarrer()
     taches = set()
+    # 13/12/2026 : le robot n° 1 surveille aussi les passages programmés que GitHub oublie, et met en file les robots suivants.
+    if os.environ.get("ROBOT") == "1": asyncio.create_task(gardien.boucle(FIN))
     async with httpx.AsyncClient(timeout=20) as c:
         fourn = asyncio.gather(boucle_fourn(c))   # 13/12/2026 soir : 1 boucle fournisseur par robot (limite de requêtes)
         while time.time() < FIN:
