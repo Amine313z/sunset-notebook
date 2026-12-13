@@ -315,7 +315,7 @@ def site_de(a):
 async def noter_photos(concurrents, ref):
     """Ressemblance de la photo du membre avec chaque boutique (pubs sur le produit + fiche), toutes en même temps."""
     vref = empreintes([ref])[0]
-    listes = [list(dict.fromkeys([a["image"] for a in c["pubs"] if a.get("image") and a.get("surProduit")][:20] + ((c.get("fiche") or {}).get("photos") or [])[:3] + [a["image"] for a in c["pubs"][:4] if a.get("image")])) for c in concurrents]
+    listes = [list(dict.fromkeys([a["image"] for a in c["pubs"] if a.get("image") and a.get("surProduit")][:6] + ((c.get("fiche") or {}).get("photos") or [])[:2] + [a["image"] for a in c["pubs"][:2] if a.get("image")])) for c in concurrents]
     plat = [(k, u) for k, l in enumerate(listes) for u in l]
     ims = await asyncio.gather(*(charger_image(u) for _, u in plat))
     ok = [(k, im) for (k, _), im in zip(plat, ims) if im is not None]
@@ -360,7 +360,7 @@ async def pubs(d):
         variantes = ["&media_type=all&search_type=keyword_unordered", "&media_type=image&search_type=keyword_unordered",
                      "&media_type=video&search_type=keyword_unordered", "&media_type=all&search_type=keyword_exact_phrase"]
         autres = [f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(v)}&media_type=all&search_type=keyword_unordered" for v in d.variantes]
-        await asyncio.gather(*(lire_page(u, brut, defile=10) for u in [base + v for v in variantes] + autres))
+        await asyncio.gather(*(lire_page(u, brut, defile=6) for u in [base + v for v in variantes] + autres))
         # Racines du nom du membre + des noms vendeurs (traductions, orthographes) d'au moins 2 mots (un seul mot = trop large).
         r0 = racines(q)
         rac = [r0] + [r for r in (racines(v) for v in d.variantes) if len(r) >= min(2, len(r0))]
@@ -389,13 +389,22 @@ async def pubs(d):
                     lc.append({**g, "pubs": l, "nbPubs": len(l), "surLeProduit": len(l), "plusAncienne": max([a["jours"] or 0 for a in l] or [0]),
                                "maxVersions": max([a["versions"] for a in l] or [1])})
                 lc.sort(key=lambda c: -(c["surLeProduit"] + c["plusAncienne"] / 30 * min(c["maxVersions"], 5)))
+                if d.image:   # 13/12/2026 : avec photo, le 1er affichage est déjà trié par ressemblance (quelques secondes)
+                    try:
+                        ref0 = await charger_image(d.image)
+                        if ref0 is not None:
+                            lc = lc[:20]
+                            await noter_photos(lc, ref0)
+                            lc.sort(key=lambda c: -(c.get("ressemblance") or 0))
+                    except Exception as e:
+                        print("partiel photo :", type(e).__name__, flush=True)
                 await d.partiel({"q": q, "pays": pays, "variantes": d.variantes, "pubsTrouvees": len(trouvees), "pubsLues": lues, "concurrents": lc[:20],
                                  "pubsProduit": sorted(trouvees, key=lambda a: -(a["jours"] or 0))[:60], "partiel": True,
                                  "temps": {"recherche": round(t1 - t0, 1), "total": round(time.time() - t0, 1)}})
             except Exception as e:
                 print("partiel :", type(e).__name__, flush=True)
         parPage = {i: {} for i in ids}
-        sem_p = asyncio.Semaphore(12)             # 12 pages d'annonceurs ouvertes en même temps
+        sem_p = asyncio.Semaphore(25)             # 13/12/2026 : toutes les pages d'annonceurs en même temps (une vague, ~3 fois plus vite)
         async def lire_annonceur(i):
             async with sem_p: await lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=page&view_all_page_id={i}", parPage[i], defile=1, maxi=60)
         await asyncio.gather(*(lire_annonceur(i) for i in ids))
