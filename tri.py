@@ -4,7 +4,40 @@ Pour chaque boutique de l'annuaire : le produit de sa pub (ou 3 produits de son 
 APPLIQUER=1 pour retirer vraiment, sinon simple rapport. NICHE=jardin pour une seule niche."""
 import asyncio, json, os
 import moteur
+import bestus
 from bestus import scores_niches, dans_niche, ANNUAIRE, URL, H
+
+# Plus de repères par niche (un vrai magasin de jardin vend aussi des tuyaux, des graines, des abris...).
+PLUS_ETIQ = {
+    "jardin": ["a garden hose", "a garden water timer", "a garden shed", "a plant pot", "patio furniture", "a seed packet", "a greenhouse",
+               "a lawn mower", "a barbecue grill", "a potted plant", "a hedge trimmer"],
+    "maison": ["a cushion", "a vase", "a candle", "a rug", "furniture"],
+    "cuisine": ["a knife set", "a frying pan", "a coffee maker"],
+    "beaute": ["a hair dryer", "a nail kit", "a face serum"],
+    "sport": ["a dumbbell", "a bicycle", "a resistance band"],
+}
+for k, l in PLUS_ETIQ.items(): bestus.ETIQUETTES[k] = bestus.ETIQUETTES[k] + l
+# Mots du nom du produit qui suffisent à le garder dans sa niche (anglais, français, allemand, italien, espagnol).
+MOTS = {
+    "jardin": "garden jardin garten giardino jardín hose tuyau arrosage watering sprinkler lawn pelouse mower tondeuse seed graine semence planter plante plant pot greenhouse serre shed abri patio outdoor extérieur solar solaire pool piscine hydropon grow light compost mulch pruner secateur sécateur débroussailleuse trimmer rake râteau shovel pelle bulb bulbe tomato tomate olive potting rempotage bbq grill barbecue irrigation weed tunnel bonsai timer nozzle sprayer pulvérisateur",
+    "maison": "home maison lamp lampe decor déco storage rangement cleaning nettoyage vacuum aspirateur candle bougie vase cushion coussin pillow oreiller blanket couverture rug tapis curtain rideau furniture meuble bed towel serviette mop organizer shelf étagère",
+    "cuisine": "kitchen cuisine cook cuisson knife couteau pan poêle casserole blender mixeur coffee café grill bbq utensil ustensile baking pâtisserie cutting",
+    "animaux": "dog chien cat chat pet animal collar collier leash laisse litter litière aquarium bird oiseau puppy chiot kitten horse cheval harness harnais",
+    "beaute-outils": "hair cheveux skin peau beauty beauté makeup maquillage nail ongle brush brosse curl boucle straightener lisseur dryer sèche serum sérum face visage lash cils massag",
+    "sport-fitness": "fitness gym workout yoga dumbbell haltère kettlebell resistance élastique pilates running bike vélo training entraînement muscle rower rameur treadmill sport",
+    "voiture": "car voiture auto vehicle véhicule tesla dashcam seat siège steering volant tire pneu windshield pare-brise truck moto",
+    "bebe": "baby bébé infant nourrisson toddler stroller poussette diaper couche nursery kid enfant crib berceau pacifier tétine biberon",
+    "gadgets-tech": "phone téléphone iphone charger chargeur usb wireless bluetooth smart led camera caméra speaker enceinte headphone écouteur drone gadget magsafe tablet laptop",
+    "bureau-gaming": "desk bureau office gaming gamer keyboard clavier mouse souris monitor écran chair chaise laptop stand support controller manette",
+    "mode-accessoires": "shirt dress robe jacket veste hoodie sweat pants pantalon jeans bag sac jewelry bijou necklace collier ring bague bracelet watch montre sunglasses lunettes shoe chaussure sneaker hat casquette wallet portefeuille scarf écharpe socks chaussettes",
+}
+MOTS = {k: v.split() for k, v in MOTS.items()}
+
+
+def mot_de_niche(titre, niche):
+    import re
+    t = " " + re.sub(r"[^\w\s-]", " ", (titre or "").lower()) + " "
+    return any((" " + m) in t for m in MOTS.get(niche, []))
 
 CLE_DE = {}
 for k, v in ANNUAIRE.items(): CLE_DE.setdefault(v, []).append(k)   # maison -> [maison, sommeil]
@@ -38,7 +71,8 @@ async def juger(b, sem):
     for im, (_, t) in zip(imgs, prods):
         if im is None: continue
         best = scores_niches(moteur.empreintes([im])[0], t)
-        if any(dans_niche(best, c) for c in cles): oui += 1
+        top = max(best, key=best.get)
+        if any(dans_niche(best, c) for c in cles) or (top != "hors" and mot_de_niche(t, b["niche"])): oui += 1
         tops.append((max(best, key=best.get), t[:60]))
     if not tops: return None
     return {"ok": oui > 0, "tops": tops}
