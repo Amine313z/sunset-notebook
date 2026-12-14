@@ -47,7 +47,8 @@ CADEAU = ("gift card", "carte cadeau", "shipping protection", "insurance", "rout
 
 # 14/12/2026 (Amine) : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
 # généraliste ou grande enseigne, pas une boutique de niche comme ses exemples (fontaine à chat, correcteur de posture...).
-BANAL_SEUIL = float(os.environ.get("BANAL_SEUIL") or 0.0)   # 14/12/2026 soir (Amine : « drap, plante, c'est nul ») : 0.03 -> 0.0, plus sévère
+SEVERE = os.environ.get("SEVERE") == "1"   # règles plus sévères : en essai tant qu'Amine ne les a pas validées
+BANAL_SEUIL = float(os.environ.get("BANAL_SEUIL") or (0.0 if SEVERE else 0.03))   # 14/12/2026 soir (Amine : « drap, plante, c'est nul ») : 0.03 -> 0.0, plus sévère
 GROS_CATALOGUE = 500   # 14/12/2026 (Amine) : 500 produits ou plus = grande marque / généraliste
 NOUVEAU = True   # 14/12/2026 : retrait des grandes marques validé par Amine (seuil 500) ; le rangement dans une autre niche est coupé (2 erreurs sur 3)
 
@@ -126,7 +127,7 @@ async def juger(b, sem):
     titre0 = prods[0][1] if prods else ""
     # Produit qui résout un problème (anti-ronflement, posture, rafraîchissant...) : gardé même si la photo ressemble à un objet courant.
     utile = bool(MOTS_UTILES.search(titre0 or "")) and not MOTS_BANALS.search(titre0 or "")
-    est_banal = bn is not None and not utile and (bn > BANAL_SEUIL or (MOTS_BANALS.search(titre0 or "") and bn > -0.05))
+    est_banal = bn is not None and ((bn > BANAL_SEUIL and not (SEVERE and utile)) or (SEVERE and not utile and MOTS_BANALS.search(titre0 or "") and bn > -0.05))
     return {"banal": bn, "est_banal": est_banal, "ok": oui > 0 and not gros and not est_banal, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
 
 
