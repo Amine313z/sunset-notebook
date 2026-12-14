@@ -24,7 +24,8 @@ async def lire(c, p, sem):
     if isinstance(img, str) and img.startswith("//"): img = "https:" + img
     try: prix = float(((d.get("variants") or [{}])[0] or {}).get("price"))
     except Exception: prix = None
-    return {"cle": p["cle"], "photo": img if isinstance(img, str) and img.startswith("https://") else None, "titre": d.get("title"), "prix": prix}
+    return {"cle": p["cle"], "photo": img if isinstance(img, str) and img.startswith("https://") else None, "titre": d.get("title"), "prix": prix,
+            "type": d.get("product_type") or "", "desc": re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", d.get("body_html") or "")).strip()[:200]}
 
 
 async def main():
@@ -34,13 +35,17 @@ async def main():
             res = [await lire(c, {"cle": u, "url": u}, sem) for u in os.environ["PHOTOS_ESSAI"].split()]
         print("RESULTAT", json.dumps(res, ensure_ascii=False), flush=True); return
     async with httpx.AsyncClient(timeout=60) as c:
-        prods = (await c.get(URL + "/api/admin/bestus/photos-liste", headers=H)).json().get("produits") or []
+        prods = (await c.get(URL + "/api/admin/bestus/photos-liste" + ("?tout=1" if os.environ.get("PHOTOS_TOUT") else ""), headers=H)).json().get("produits") or []
         print("produits sans photo :", len(prods), flush=True)
         sem = asyncio.Semaphore(2)
         res = await asyncio.gather(*(lire(c, p, sem) for p in prods))
         print("photos trouvées :", sum(1 for x in res if x.get("photo")), "sur", len(res), flush=True)
-        for i in range(0, len(res), 200):
-            print("envoi :", (await c.post(URL + "/api/admin/bestus/photos", headers=H, json={"liste": res[i:i + 200]})).text[:100], flush=True)
+        noms = 0
+        for i in range(0, len(res), 25):   # 25 par envoi : le serveur écrit le nom français de chacun (une seule demande à l'IA)
+            r = await c.post(URL + "/api/admin/bestus/photos", headers=H, json={"liste": res[i:i + 25]}, timeout=120)
+            try: noms += r.json().get("noms") or 0
+            except Exception: print("envoi :", r.status_code, r.text[:100], flush=True)
+        print("noms français écrits :", noms, flush=True)
 
 
 if __name__ == "__main__":

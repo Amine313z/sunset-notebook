@@ -26,6 +26,12 @@ jobs:
           ANNUAIRE_N: ${{ inputs.annuaire || '100' }}
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+      # 14/12/2026 : vraie photo et nom français des nouveaux produits, juste après le passage (fiches boutiques, pas de Meta).
+      - run: python photos.py
+        if: always()
+        env:
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
       - uses: actions/cache/save@v4
         if: always() && hashFiles('verif_cache.json') != ''
         with:
