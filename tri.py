@@ -3,6 +3,7 @@ Pour chaque boutique de l'annuaire : le produit de sa pub (ou 3 produits de son 
 (photo + nom, CLIP). Une boutique dont aucun produit n'est de sa niche est retirée ; le robot des best-sellers la remplace.
 APPLIQUER=1 pour retirer vraiment, sinon simple rapport. NICHE=jardin pour une seule niche."""
 import asyncio, json, os, re
+import torch
 import moteur
 import bestus
 from bestus import scores_niches, dans_niche, ANNUAIRE, URL, H
@@ -46,7 +47,7 @@ CADEAU = ("gift card", "carte cadeau", "shipping protection", "insurance", "rout
 
 # 14/12/2026 (Amine) : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
 # généraliste ou grande enseigne, pas une boutique de niche comme ses exemples (fontaine à chat, correcteur de posture...).
-BANAL_SEUIL = 0.03   # 14/12/2026 : au-dessus = produit de tous les jours (bougie, t-shirt, sac, drap), retiré (essai validé)
+BANAL_SEUIL = float(os.environ.get("BANAL_SEUIL") or 0.0)   # 14/12/2026 soir (Amine : « drap, plante, c'est nul ») : 0.03 -> 0.0, plus sévère
 GROS_CATALOGUE = 500   # 14/12/2026 (Amine) : 500 produits ou plus = grande marque / généraliste
 NOUVEAU = True   # 14/12/2026 : retrait des grandes marques validé par Amine (seuil 500) ; le rangement dans une autre niche est coupé (2 erreurs sur 3)
 
@@ -85,7 +86,12 @@ async def produits_de(b, sem):
 # 14/12/2026 (Amine : « produits trop banals ») : produit de tous les jours ou produit gagnant (résout un problème, effet « wow ») ?
 # Pour l'instant en ESSAI seulement : affiché dans le rapport (« (banal) »), rien n'est retiré avant validation d'Amine.
 BANAL = ["a plain t-shirt", "a plain sweater", "a scented candle", "a coffee mug", "a sofa", "a bed with sheets", "a plain dress",
-         "a pair of sneakers", "a plain bag", "a picture frame", "a vase", "a rug on the floor", "plain socks", "a lamp", "a chair"]
+         "a pair of sneakers", "a plain bag", "a picture frame", "a vase", "a rug on the floor", "plain socks", "a lamp", "a chair",
+         "folded bed sheets", "a duvet cover", "a pillow", "a towel", "a blanket", "a potted plant", "a houseplant", "flowers",
+         "a bag of soil", "a packet of seeds", "a hoodie", "a pair of jeans", "a cushion", "a curtain"]
+# Mots du nom d'un produit de tous les jours : retiré même si la photo hésite (sauf vrai produit gagnant, note < -0.05).
+MOTS_BANALS = re.compile(r"\b(sheets?|duvet|pillow ?cases?|comforter|bedding|linen|candles?|t-?shirts?|tees?|hoodies?|sweatshirt|socks|mugs?|rugs?|towels?|"
+                         r"plants?|seeds?|soil|bulbs?|flowers?|bouquet|curtains?|cushions?|throw|draps?|housse de couette|taies?|bougies?|plantes?|graines|terreau|coussins?|rideaux?)\b", re.I)
 GAGNANT = ["an innovative gadget that solves an everyday problem", "a clever problem-solving product shown in use",
            "a new invention demonstrated by a person", "a product with a surprising before and after result", "a smart device with a unique feature"]
 _BG, BANALS = {}, []
@@ -115,8 +121,26 @@ async def juger(b, sem):
     vers = None and max(ailleurs, key=ailleurs.get) if ailleurs and not oui and ailleurs[max(ailleurs, key=ailleurs.get)] * 2 >= len(tops) else None
     gros = (b.get("_catalogue") or 0) >= GROS_CATALOGUE
     bn = round(ecarts[0], 3) if ecarts else None
-    est_banal = bn is not None and bn > BANAL_SEUIL
+    titre0 = prods[0][1] if prods else ""
+    est_banal = bn is not None and (bn > BANAL_SEUIL or (MOTS_BANALS.search(titre0 or "") and bn > -0.05))
     return {"banal": bn, "est_banal": est_banal, "ok": oui > 0 and not gros and not est_banal, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
+
+
+# 14/12/2026 (Amine) : noms des produits en français dans Monark (traduction locale gratuite, modèle Helsinki-NLP opus-mt-en-fr).
+_TR = {}
+def en_francais(titres):
+    if not titres: return []
+    if not _TR:
+        from transformers import MarianMTModel, MarianTokenizer
+        _TR["tok"] = MarianTokenizer.from_pretrained("Helsinki-NLP/opus-mt-en-fr"); _TR["mod"] = MarianMTModel.from_pretrained("Helsinki-NLP/opus-mt-en-fr")
+    out = []
+    for k in range(0, len(titres), 32):
+        lot = titres[k:k + 32]
+        x = _TR["tok"](lot, return_tensors="pt", padding=True, truncation=True, max_length=96)
+        with torch.no_grad(): y = _TR["mod"].generate(**x, max_new_tokens=96)
+        out += [_TR["tok"].decode(t, skip_special_tokens=True) for t in y]
+    return out
+FR = re.compile(r"[éèêàçù]|\b(le|la|les|des|pour|avec|sans|et)\b", re.I)
 
 
 async def main():
@@ -134,7 +158,7 @@ async def main():
         for b, v in zip(lot, vs):
             if v is None: inconnu += 1; continue
             if v.get("banal") is not None: BANALS.append((v["banal"], b["niche"], b["origine"], (v["tops"] or [("", "")])[0][1]))
-            if v["ok"]: garde += 1; continue
+            if v["ok"]: garde += 1; print(f"(garde) {b['niche']:16} {b['origine']:45} {(v['tops'] or [('', '')])[0][1]} [{v['banal']}]", flush=True); continue
             raison = ", ".join(f"{t} ({k})" for k, t in v["tops"])
             x = {"origine": b["origine"], "niche": b["niche"], "raison": raison}
             if v.get("est_banal") and not v["gros"]: x["raison"] = f"produit banal ({v['banal']:+.3f}) : " + raison
@@ -160,6 +184,10 @@ async def main():
     partis = {x["origine"] for x in retirer}
     vrais = [b["_vrai"] for b in bts if b.get("_vrai") and b["origine"] not in partis]
     print("vrais produits lus :", len(vrais), flush=True)
+    a_traduire = [v for v in vrais if not FR.search(v["titre"])]
+    for v, t in zip(a_traduire, en_francais([v["titre"] for v in a_traduire])): v["titre_fr"] = t
+    for v in vrais: v.setdefault("titre_fr", v["titre"])
+    for v in vrais[:25]: print(f"(fr) {v['titre'][:60]:60} -> {v['titre_fr'][:60]}", flush=True)
     if URL and vrais and os.environ.get("APPLIQUER") == "1":
         try:
             async with httpx.AsyncClient(timeout=60) as c:
