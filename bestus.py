@@ -528,6 +528,25 @@ async def main():
     # les 6 dernières niches n'étaient jamais lues). Ordre gardé dans la mémoire (clé « _ordre »).
     ordre = MEMOIRE.get("_ordre", {}).get("niches", {})
     niches.sort(key=lambda n: ordre.get(n, 0))
+    # 14/12/2026 (plan zéro attente) : les recherches des membres que la base connaît mal sont lues en premier,
+    # dans leur niche (mot anglais en tête des mots de la niche, niche lue d'abord).
+    demandes, prioritaires = [], []
+    if URL and CLE and os.environ.get("ENVOYER"):
+        try:
+            async with httpx.AsyncClient(timeout=30) as c:
+                demandes = (await c.get(URL + "/api/admin/recherche/demandes?n=4", headers=H)).json().get("demandes") or []
+        except Exception: demandes = []
+    inverse = {v: k for k, v in ANNUAIRE.items() if k != "sommeil"}
+    for d in demandes:
+        mot = (d.get("en") or d.get("terme") or "").strip()
+        n = d.get("niche"); n = n if n in NICHES else inverse.get(n)
+        if not n:   # niche devinée sur les mots
+            n = next((k for k, l in NICHES.items() if any(w in mot for x in l for w in x.split() if len(w) > 3)), None)
+        if not mot or not n or n not in niches: continue
+        NICHES[n] = [mot] + [m for m in NICHES[n] if m != mot][:3]
+        if n not in prioritaires: prioritaires.append(n)
+        print("recherche membre :", mot, "->", n, flush=True)
+    niches.sort(key=lambda n: (0 if n in prioritaires else 1, ordre.get(n, 0)))
     print("ordre :", ", ".join(niches), flush=True)
     for n in niches:
         if ETAT["bloque"]: print(n.ljust(10), "pas lue (Meta bloque) : passera en premier la prochaine fois", flush=True); continue
@@ -553,6 +572,11 @@ async def main():
         tout += prods; boutiques += bts
         print(f"{n:10} pubs lues {lues:5}  produits {len(prods):3}  boutiques {len(bts):3} {parpays} {st}", flush=True)
     sauver_memoire()
+    if demandes and URL and CLE:
+        try:
+            async with httpx.AsyncClient(timeout=30) as c:
+                await c.post(URL + "/api/admin/recherche/traitees", json={"termes": [d["terme"] for d in demandes]}, headers=H)
+        except Exception: pass
     # Ancien annuaire : 200 boutiques par nuit, les moins récemment vérifiées d'abord (liste donnée par le serveur).
     liste = []
     if URL and CLE and os.environ.get("ENVOYER"):
