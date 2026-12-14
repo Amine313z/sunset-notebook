@@ -2,7 +2,7 @@ name: europe
 # 14/12/2026 : Fenêtre Europe de Monark. Best-sellers US vérifiés en France, Allemagne, Espagne, Italie, 4 passages par jour
 # (en dehors des passages de bestus), les produits les moins récemment vérifiés d'abord.
 on:
-  schedule: [{ cron: '0 5,11,17,23 * * *' }]
+  schedule: [{ cron: '30 1-22/3 * * *' }]   # 14/12 soir : 8 passages par jour
   workflow_dispatch:
     inputs:
       n: { description: "produits à vérifier", default: '45' }
