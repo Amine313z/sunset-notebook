@@ -1,0 +1,29 @@
+name: run2
+# 14/12/2026 (Amine : « très lent ») : deuxième relais décalé de quelques heures. Quand un relais redémarre
+# (installation 3 à 5 min), l'autre sert les membres : plus d'attente « le lecteur redémarre ».
+on:
+  schedule: [{ cron: '47 * * * *' }]
+  workflow_dispatch:
+concurrency: { group: run2, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    # 13/12/2026 : deux robots en même temps (même file d'attente) : deux fois plus de membres servis en parallèle.
+    strategy:
+      matrix: { robot: [3, 4] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: clip-b32 }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium
+      - run: python resident.py
+        env:
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+          ROBOT: ${{ matrix.robot }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
