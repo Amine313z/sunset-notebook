@@ -6,6 +6,7 @@ on:
     inputs:
       appliquer: { description: "1 = envoyer le verdict, 0 = rapport seul", default: '0' }
       essai: { description: "fichier de produits du dépôt (essai)", default: '' }
+      script: { description: "tri_produits.py ou tri_retour.py", default: 'tri_produits.py' }
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -15,9 +16,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12', cache: pip }
       - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
-      - run: python tri_produits.py
+      - run: python ${{ inputs.script || 'tri_produits.py' }}
         env:
-          APPLIQUER: ${{ github.event_name == 'schedule' && '0' || inputs.appliquer }}
+          APPLIQUER: ${{ github.event_name == 'schedule' && '1' || inputs.appliquer }}
           ESSAI_FICHIER: ${{ inputs.essai }}
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
