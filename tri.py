@@ -89,6 +89,8 @@ BANAL = ["a plain t-shirt", "a plain sweater", "a scented candle", "a coffee mug
          "a pair of sneakers", "a plain bag", "a picture frame", "a vase", "a rug on the floor", "plain socks", "a lamp", "a chair",
          "folded bed sheets", "a duvet cover", "a pillow", "a towel", "a blanket", "a potted plant", "a houseplant", "flowers",
          "a bag of soil", "a packet of seeds", "a hoodie", "a pair of jeans", "a cushion", "a curtain"]
+MOTS_UTILES = re.compile(r"\b(anti|ergonomic|ergonomique|posture|cooling|rafra[iî]chissant|relief|cpap|snor\w*|ronfl\w*|orthop\w*|cervical|massag\w*|vibration|"
+                         r"therap\w*|heated|chauffant|led|smart|wireless|sans fil|rechargeable|automatic|automatique|projector|projecteur|sensor|capteur)\b", re.I)
 # Mots du nom d'un produit de tous les jours : retiré même si la photo hésite (sauf vrai produit gagnant, note < -0.05).
 MOTS_BANALS = re.compile(r"\b(sheets?|duvet|pillow ?cases?|comforter|bedding|linen|candles?|t-?shirts?|tees?|hoodies?|sweatshirt|socks|mugs?|rugs?|towels?|"
                          r"plants?|seeds?|soil|bulbs?|flowers?|bouquet|curtains?|cushions?|throw|draps?|housse de couette|taies?|bougies?|plantes?|graines|terreau|coussins?|rideaux?)\b", re.I)
@@ -122,7 +124,9 @@ async def juger(b, sem):
     gros = (b.get("_catalogue") or 0) >= GROS_CATALOGUE
     bn = round(ecarts[0], 3) if ecarts else None
     titre0 = prods[0][1] if prods else ""
-    est_banal = bn is not None and (bn > BANAL_SEUIL or (MOTS_BANALS.search(titre0 or "") and bn > -0.05))
+    # Produit qui résout un problème (anti-ronflement, posture, rafraîchissant...) : gardé même si la photo ressemble à un objet courant.
+    utile = bool(MOTS_UTILES.search(titre0 or "")) and not MOTS_BANALS.search(titre0 or "")
+    est_banal = bn is not None and not utile and (bn > BANAL_SEUIL or (MOTS_BANALS.search(titre0 or "") and bn > -0.05))
     return {"banal": bn, "est_banal": est_banal, "ok": oui > 0 and not gros and not est_banal, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
 
 
@@ -184,7 +188,9 @@ async def main():
     partis = {x["origine"] for x in retirer}
     vrais = [b["_vrai"] for b in bts if b.get("_vrai") and b["origine"] not in partis]
     print("vrais produits lus :", len(vrais), flush=True)
-    a_traduire = [v for v in vrais if not FR.search(v["titre"])]
+    for v in vrais: v["titre"] = re.sub(r"[™®©]", "", v["titre"]).strip()
+    # Noms de 3 mots ou plus seulement : un nom court est souvent une marque (« Bullseye Blower »), gardé tel quel.
+    a_traduire = [v for v in vrais if not FR.search(v["titre"]) and len(v["titre"].split()) >= 3]
     for v, t in zip(a_traduire, en_francais([v["titre"] for v in a_traduire])): v["titre_fr"] = t
     for v in vrais: v.setdefault("titre_fr", v["titre"])
     for v in vrais[:25]: print(f"(fr) {v['titre'][:60]:60} -> {v['titre_fr'][:60]}", flush=True)
