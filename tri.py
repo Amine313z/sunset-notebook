@@ -46,8 +46,8 @@ CADEAU = ("gift card", "carte cadeau", "shipping protection", "insurance", "rout
 
 # 14/12/2026 (Amine) : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
 # généraliste ou grande enseigne, pas une boutique de niche comme ses exemples (fontaine à chat, correcteur de posture...).
-GROS_CATALOGUE = 250
-NOUVEAU = os.environ.get("NOUVEAU") == "1"   # rangement + grandes marques : appliqués seulement avec NOUVEAU=1 (validé par Amine)
+GROS_CATALOGUE = 500   # 14/12/2026 (Amine) : 500 produits ou plus = grande marque / généraliste
+NOUVEAU = True   # 14/12/2026 : retrait des grandes marques validé par Amine (seuil 500) ; le rangement dans une autre niche est coupé (2 erreurs sur 3)
 
 
 async def produits_de(b, sem):
@@ -56,6 +56,9 @@ async def produits_de(b, sem):
         try:
             r = await moteur.CLIENT.get(b["origine"] + "/products.json?limit=250", timeout=25)
             l = r.json().get("products", []) if r.status_code == 200 else []
+            if len(l) >= 250:   # 2e page pour savoir si la boutique a 500 produits ou plus
+                r2 = await moteur.CLIENT.get(b["origine"] + "/products.json?limit=250&page=2", timeout=25)
+                if r2.status_code == 200: l = l + r2.json().get("products", [])
         except Exception:
             l = []
     b["_catalogue"] = len(l) if l else None
@@ -85,7 +88,7 @@ async def juger(b, sem):
         if v and v != b["niche"] and dans_niche(best, top) and mot_de_niche(t, v): ailleurs[v] = ailleurs.get(v, 0) + 1
         tops.append((top, t[:60]))
     if not tops: return None
-    vers = max(ailleurs, key=ailleurs.get) if ailleurs and not oui and ailleurs[max(ailleurs, key=ailleurs.get)] * 2 >= len(tops) else None
+    vers = None and max(ailleurs, key=ailleurs.get) if ailleurs and not oui and ailleurs[max(ailleurs, key=ailleurs.get)] * 2 >= len(tops) else None
     gros = (b.get("_catalogue") or 0) >= GROS_CATALOGUE
     return {"ok": oui > 0 and not gros, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
 
