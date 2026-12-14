@@ -19,7 +19,9 @@ async def lire(c, p, sem):
             d = (r.json() or {}).get("product") or {}
         except Exception:
             return {"cle": p["cle"]}
-    img = (d.get("image") or {}).get("src") or ((d.get("images") or [{}])[0] or {}).get("src")
+    src = lambda x: x.get("src") if isinstance(x, dict) else x if isinstance(x, str) else None
+    img = src(d.get("image")) or src((d.get("images") or [None])[0])
+    if isinstance(img, str) and img.startswith("//"): img = "https:" + img
     try: prix = float(((d.get("variants") or [{}])[0] or {}).get("price"))
     except Exception: prix = None
     return {"cle": p["cle"], "photo": img if isinstance(img, str) and img.startswith("https://") else None, "titre": d.get("title"), "prix": prix}
