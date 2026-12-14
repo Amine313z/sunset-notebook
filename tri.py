@@ -47,7 +47,7 @@ CADEAU = ("gift card", "carte cadeau", "shipping protection", "insurance", "rout
 
 # 14/12/2026 (Amine) : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
 # généraliste ou grande enseigne, pas une boutique de niche comme ses exemples (fontaine à chat, correcteur de posture...).
-SEVERE = os.environ.get("SEVERE") == "1"   # règles plus sévères : en essai tant qu'Amine ne les a pas validées
+SEVERE = os.environ.get("SEVERE", "1") == "1"   # 14/12/2026 : règles sévères validées par Amine (« Oui, applique »)
 BANAL_SEUIL = float(os.environ.get("BANAL_SEUIL") or (0.0 if SEVERE else 0.03))   # 14/12/2026 soir (Amine : « drap, plante, c'est nul ») : 0.03 -> 0.0, plus sévère
 GROS_CATALOGUE = 500   # 14/12/2026 (Amine) : 500 produits ou plus = grande marque / généraliste
 NOUVEAU = True   # 14/12/2026 : retrait des grandes marques validé par Amine (seuil 500) ; le rangement dans une autre niche est coupé (2 erreurs sur 3)
