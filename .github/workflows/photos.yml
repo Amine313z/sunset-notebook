@@ -1,0 +1,21 @@
+name: photos
+# 14/12/2026 (Amine) : vraie photo, titre et prix des best-sellers, lus sur la page produit de chaque boutique (pas de Meta).
+on:
+  schedule: [{ cron: '30 3,15 * * *' }]
+  workflow_dispatch:
+    inputs:
+      essai: { description: "adresses de produits à tester (rien n'est envoyé)", default: '' }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q httpx
+      - run: python photos.py
+        env:
+          PHOTOS_ESSAI: ${{ inputs.essai }}
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}

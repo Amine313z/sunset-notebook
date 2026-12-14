@@ -1,0 +1,45 @@
+"""14/12/2026 (Amine) — Produits gagnants : vraie photo du produit, lue sur la page produit de la boutique
+(fichier public /products/<produit>.js de Shopify : photo principale, titre, prix). Pas de lecture Meta ici."""
+import asyncio, json, os, re
+import httpx
+
+URL, CLE = os.environ.get("SERVEUR_URL", "").rstrip("/"), os.environ.get("SERVEUR_CLE", "")
+H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
+UA = {"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36", "accept": "application/json"}
+
+
+async def lire(c, p, sem):
+    """Fichier public /products/<produit>.json ; Shopify limite le rythme (429) : une boutique à la fois, pause, jamais de contournement."""
+    u = re.sub(r"[?#].*$", "", p["url"]).rstrip("/") + ".json"
+    async with sem:
+        try:
+            r = await c.get(u, headers=UA, timeout=20, follow_redirects=True)
+            await asyncio.sleep(1.5)
+            if r.status_code != 200: return {"cle": p["cle"]}
+            d = (r.json() or {}).get("product") or {}
+        except Exception:
+            return {"cle": p["cle"]}
+    img = (d.get("image") or {}).get("src") or ((d.get("images") or [{}])[0] or {}).get("src")
+    try: prix = float(((d.get("variants") or [{}])[0] or {}).get("price"))
+    except Exception: prix = None
+    return {"cle": p["cle"], "photo": img if isinstance(img, str) and img.startswith("https://") else None, "titre": d.get("title"), "prix": prix}
+
+
+async def main():
+    if os.environ.get("PHOTOS_ESSAI"):   # essai : adresses données, résultat affiché, rien envoyé au serveur
+        async with httpx.AsyncClient(timeout=60) as c:
+            sem = asyncio.Semaphore(1)
+            res = [await lire(c, {"cle": u, "url": u}, sem) for u in os.environ["PHOTOS_ESSAI"].split()]
+        print("RESULTAT", json.dumps(res, ensure_ascii=False), flush=True); return
+    async with httpx.AsyncClient(timeout=60) as c:
+        prods = (await c.get(URL + "/api/admin/bestus/photos-liste", headers=H)).json().get("produits") or []
+        print("produits sans photo :", len(prods), flush=True)
+        sem = asyncio.Semaphore(2)
+        res = await asyncio.gather(*(lire(c, p, sem) for p in prods))
+        print("photos trouvées :", sum(1 for x in res if x.get("photo")), "sur", len(res), flush=True)
+        for i in range(0, len(res), 200):
+            print("envoi :", (await c.post(URL + "/api/admin/bestus/photos", headers=H, json={"liste": res[i:i + 200]})).text[:100], flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
