@@ -40,7 +40,37 @@ PLUS_MOTS = {
     "sommeil": ["sleep mask", "white noise", "cooling pillow", "anti snoring", "sleep aid", "mouth tape"],
     "mode": ["minimalist wallet", "hair accessories", "shapewear", "watch", "earrings", "travel bag"],
 }
-_passe = int(time.time() // 21600)
+# 14/12/2026 soir (Amine : 500 boutiques par niche, du neuf chaque jour) : ~30 mots par niche, produits qui règlent un problème,
+# tournés à chaque passage (8 par jour, toutes les 3 h) : chaque page lue tombe plus souvent sur des boutiques jamais vues.
+PLUS_MOTS2 = {
+    "maison": ["shower filter", "drain cleaner", "lint remover", "fabric shaver", "window cleaning robot", "electric scrubber", "mold remover", "door draft stopper",
+               "motion sensor light", "cordless vacuum", "steam cleaner", "dehumidifier", "air purifier", "water leak detector", "fridge organizer", "under sink organizer",
+               "closet organizer", "shoe rack", "wall mounted", "self cleaning", "odor eliminator", "heated blanket", "cooling blanket"],
+    "cuisine": ["electric spice grinder", "jar opener", "garlic press", "salad spinner", "air fryer accessories", "oil sprayer", "egg cooker", "rice cooker", "milk frother",
+                "portable blender", "knife sharpener", "vacuum sealer", "herb keeper", "splatter guard", "smart thermometer", "dish rack", "pasta maker", "ice maker", "waffle maker"],
+    "animaux": ["dog paw cleaner", "cat water fountain", "automatic feeder", "self cleaning litter box", "dog anxiety", "no pull harness", "pet stairs", "dog car seat",
+                "cat scratcher", "lick mat", "dog dental", "pet deshedding", "gps dog collar", "bark collar", "dog cooling mat", "interactive cat toy", "dog water bottle"],
+    "beaute": ["microcurrent device", "red light therapy", "gua sha", "scalp massager", "ipl hair removal", "hair growth", "heated eyelash curler", "facial steamer",
+               "blackhead remover", "derma roller", "electric toothbrush", "water flosser", "under eye", "lip plumper device", "cordless hair straightener", "auto hair curler"],
+    "sport": ["posture corrector", "knee sleeve", "back stretcher", "foam roller", "smart jump rope", "ab roller", "pull up bar", "adjustable dumbbell", "walking pad",
+              "neck stretcher", "grip strengthener", "compression boots", "ems trainer", "balance board", "push up board", "hip trainer"],
+    "voiture": ["car trash can", "seat back organizer", "car air purifier", "windshield cover", "car sun shade", "jump starter", "tire pressure", "car scratch remover",
+                "steering wheel cover", "magsafe car mount", "carplay adapter", "car cup holder", "trunk organizer", "car seat cushion", "headlight restoration"],
+    "bebe": ["baby sound machine", "baby food maker", "bottle warmer", "baby swaddle", "teething toy", "baby walker", "baby gate", "nursing pillow", "baby nail trimmer",
+             "baby nasal aspirator", "sensory toy", "busy board", "baby play mat", "potty training", "kids tablet", "toddler bed rail"],
+    "gadgets": ["phone stand", "magsafe wallet", "bluetooth tracker", "mini printer", "portable monitor", "translator earbuds", "smart ring", "ring light",
+                "power bank magsafe", "phone cooler", "label maker", "smart plug", "digital photo frame", "night vision", "rechargeable lighter", "usb fan"],
+    "bureau": ["monitor arm", "footrest", "lumbar support", "wrist rest", "desk mat", "under desk treadmill", "vertical mouse", "headphone stand", "laptop cooling pad",
+               "webcam light", "cable tray", "desk shelf", "gaming chair", "mechanical keyboard", "stream deck", "controller holder"],
+    "jardin": ["solar string lights", "garden kneeler", "weed puller", "hose reel", "drip irrigation", "mosquito repellent", "bird feeder camera", "pool cleaner",
+               "patio heater", "outdoor shower", "garden sprayer", "raised garden bed", "compost bin", "solar pathway lights", "lawn edger"],
+    "sommeil": ["anti snore", "sleep headphones", "weighted blanket", "sunrise alarm", "chin strap", "cervical pillow", "bed fan", "mattress topper cooling",
+                "sleep tracker", "nasal strips", "knee pillow", "wedge pillow"],
+    "mode": ["anti theft bag", "tech organizer", "rfid wallet", "phone crossbody", "heated vest", "compression socks", "posture bra", "blue light glasses",
+             "travel organizer", "packing cubes", "belt bag", "smart watch band", "hair clip", "seamless underwear"],
+}
+for _n, _l in PLUS_MOTS2.items(): PLUS_MOTS[_n] = PLUS_MOTS.get(_n, []) + [m for m in _l if m not in PLUS_MOTS.get(_n, [])]
+_passe = int(time.time() // 10800)   # 14/12 soir : 3 h (8 passages par jour)
 for _n, _l in PLUS_MOTS.items():
     _tous = NICHES[_n] + [m for m in _l if m not in NICHES[_n]]
     NICHES[_n] = [_tous[(_passe * 4 + i) % len(_tous)] for i in range(4)]
@@ -113,6 +143,9 @@ async def lire(url, brut):
             ETAT["bloque"] = True
 MOTS_TRAD = {}
 JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
+# 14/12/2026 (Amine : « il faut voir 2-3 semaines, mais savoir si le produit a du succès ») : classement Tendance.
+# Produit dont la pub tourne depuis 14 à 29 jours ET qui montre déjà du succès (5 pubs ou plus, 2 boutiques ou plus, ou 4 versions).
+JOURS_TENDANCE, TENDANCE_PAR_NICHE = 14, 8
 PAR_NICHE = 15           # produits gardés par niche
 # 13/12/2026 (Amine) : un best-seller = pub de 30 jours ou plus ET (5 pubs actives ou plus sur le produit OU 3 boutiques ou plus qui le vendent).
 MIN_PUBS, MIN_BOUTIQUES = 5, 3
@@ -174,7 +207,7 @@ async def lire_niche(niche, mots, pays="US"):
     groupes = {}
     for a in pubs:
         site, slug = moteur.site_de(a), slug_de(a.get("lien"))
-        if not site or not slug or (a["jours"] or 0) < JOURS_MIN: continue
+        if not site or not slug or (a["jours"] or 0) < JOURS_TENDANCE: continue
         g = groupes.setdefault(site + "|" + slug, {"cle": site + "|" + slug, "niche": niche, "site": site, "slug": slug,
                                                    "url": f"https://{site}/products/{slug}", "pays": pays, "pubs": []})
         g["pubs"].append(a)
@@ -454,8 +487,20 @@ async def finaliser(n, prods, cache):
         if parSite[g["site"]] > 2: continue
         fin.append(g); pris.append(g["_i"])
         if len(fin) >= PAR_NICHE: break
+    # Tendance : 14 à 29 jours, succès déjà visible ; classé par vitesse (pubs, boutiques et versions rapportées à l'âge).
+    dem, vus = [], {x["site"] for x in fin}
+    for g in garde:
+        j = g["jours"] or 0
+        if not (JOURS_TENDANCE <= j < JOURS_MIN) or g["site"] in vus: continue
+        if not (g["nbPubs"] >= 5 or (g.get("nbBoutiques") or 1) >= 2 or (g.get("versions") or 1) >= 4): continue
+        g["demarre"] = True
+        g["vitesse"] = round((g["nbPubs"] + 3 * ((g.get("nbBoutiques") or 1) - 1) + (g.get("versions") or 1) / 2 + 2 * g.get("nouvelles7j", 0)) / max(j, 1) * 7, 2)
+        g["score"] = round(g["vitesse"] * 100)
+        dem.append(g); vus.add(g["site"])
+    dem.sort(key=lambda g: -g["vitesse"])
+    fin += dem[:TENDANCE_PAR_NICHE]
     for g in garde: g.pop("_i", None)
-    st["retenus"] = len(fin)
+    st["retenus"], st["tendance"] = len(fin), len(dem[:TENDANCE_PAR_NICHE])
     return fin, st
 
 
