@@ -2,7 +2,7 @@
 Pour chaque boutique de l'annuaire : le produit de sa pub (ou 3 produits de son catalogue public) est comparé aux niches
 (photo + nom, CLIP). Une boutique dont aucun produit n'est de sa niche est retirée ; le robot des best-sellers la remplace.
 APPLIQUER=1 pour retirer vraiment, sinon simple rapport. NICHE=jardin pour une seule niche."""
-import asyncio, json, os
+import asyncio, json, os, re
 import moteur
 import bestus
 from bestus import scores_niches, dans_niche, ANNUAIRE, URL, H
@@ -63,6 +63,15 @@ async def produits_de(b, sem):
         except Exception:
             l = []
     b["_catalogue"] = len(l) if l else None
+    # 14/12/2026 (Amine : « que des produits de niche ») : on juge le VRAI produit de la boutique (photo et nom de sa fiche),
+    # pas l'image ni le texte de la pub. Le lien de la pub donne la fiche (/products/<handle>), déjà dans le catalogue lu.
+    m = re.search(r"/products/([^/?#]+)", p.get("url") or "")
+    if m and l:
+        x = next((x for x in l if x.get("handle") == m.group(1)), None)
+        if x and x.get("images"):
+            prix = [float(v["price"]) for v in x.get("variants") or [] if v.get("price")]
+            b["_vrai"] = {"origine": b["origine"], "url": p["url"], "titre": x.get("title") or "", "image": x["images"][0]["src"], "prix": min(prix) if prix else None}
+            return [(x["images"][0]["src"], x.get("title") or "")]
     if p.get("image"): return [(p["image"], p.get("titre") or "")]
     out = []
     for x in l:
@@ -147,6 +156,17 @@ async def main():
     print("(banal) plus gagnantes :", flush=True)
     for x in BANALS[-20:]: print(f"(banal) {x[0]:+.3f} {x[1]:16} {x[2]:45} {x[3]}", flush=True)
     json.dump(retirer, open("tri.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    # Vrais produits des boutiques gardées : nom, photo et prix affichés dans Monark à la place du texte de la pub.
+    partis = {x["origine"] for x in retirer}
+    vrais = [b["_vrai"] for b in bts if b.get("_vrai") and b["origine"] not in partis]
+    print("vrais produits lus :", len(vrais), flush=True)
+    if URL and vrais and os.environ.get("APPLIQUER") == "1":
+        try:
+            async with httpx.AsyncClient(timeout=60) as c:
+                for k in range(0, len(vrais), 500):
+                    r = await c.post(URL + "/api/admin/bestus/vrais", headers=H, json={"liste": vrais[k:k + 500]})
+                    print("vrais produits envoyés :", r.status_code, r.text[:120], flush=True)
+        except Exception as e: print("vrais produits : envoi impossible", e, flush=True)
     par = {}
     for x in retirer: par[x["niche"]] = par.get(x["niche"], 0) + 1
     print("hors niche par niche :", par, flush=True)
