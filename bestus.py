@@ -590,7 +590,7 @@ async def main():
                 if code == 200 or essai == 12: break
                 await asyncio.sleep(600)
             # 14/12/2026 : fournisseurs des best-sellers préparés à l'avance par les robots résidents (clic du membre immédiat).
-            try: print("fournisseurs à préparer :", (await c.post(URL + "/api/admin/fourn/preparer", json={}, headers=H)).json().get("ajoutes"), flush=True)
+            try: print("fournisseurs à préparer (continu) :", (await c.post(URL + "/api/admin/fourn/preparer", json={}, headers=H)).json().get("ajoutes"), flush=True)
             except Exception as e: print("préparation fournisseurs :", type(e).__name__, flush=True)
 
 if __name__ == "__main__":

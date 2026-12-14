@@ -58,12 +58,13 @@ async def traiter_fourn(c, dem):
     print(time.strftime("%H:%M:%S"), "fournisseur", "ok" if "resultat" in corps else "erreur", flush=True)
 
 
-async def boucle_fourn(c):
+async def boucle_fourn(c, membres=False):
+    # 14/12/2026 : membres=True = voie réservée aux clics des membres (les préparations prennent l'autre voie).
     # Une recherche fournisseur à la fois (AliExpress) ; tourne à côté des analyses de pubs.
     while time.time() < FIN:
         r = None
         try:
-            r = await c.get(URL + "/api/admin/fourn/prendre", headers=H, timeout=40)
+            r = await c.get(URL + "/api/admin/fourn/prendre" + ("?membres=1" if membres else ""), headers=H, timeout=40)
             dem = r.json().get("demande") if r.status_code == 200 else None
             if dem:
                 await traiter_fourn(c, dem); continue
@@ -79,7 +80,7 @@ async def main():
     # 13/12/2026 : le robot n° 1 surveille aussi les passages programmés que GitHub oublie, et met en file les robots suivants.
     if os.environ.get("ROBOT") == "1": asyncio.create_task(gardien.boucle(FIN))
     async with httpx.AsyncClient(timeout=20) as c:
-        fourn = asyncio.gather(boucle_fourn(c))   # 13/12/2026 soir : 1 boucle fournisseur par robot (limite de requêtes)
+        fourn = asyncio.gather(boucle_fourn(c), boucle_fourn(c, membres=True))   # 14/12/2026 : + voie réservée aux clics des membres
         while time.time() < FIN:
             r = None
             try:
