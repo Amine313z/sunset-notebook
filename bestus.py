@@ -61,6 +61,8 @@ PAYS_SCAN = TOUS_PAYS[_tour * 3:_tour * 3 + 3]
 ETAT = {"vides": 0, "pause": False, "bloque": False, "pages": 0}
 CACHE_BOUT = {}
 # Mémoire des boutiques vérifiées : {hote: {"t": horodatage, "pubs": [{"slug", "jours", "versions"}]}}
+# 14/12/2026 : FICHIER_VERIF était défini plus bas, la mémoire n'était donc jamais relue (ordre des niches et boutiques déjà vérifiées perdus).
+FICHIER_VERIF, VERIF_GARDE = "verif_cache.json", 3 * 86400
 try:
     MEMOIRE = {h: v for h, v in json.load(open(FICHIER_VERIF, encoding="utf-8")).items() if time.time() - v.get("t", 0) < VERIF_GARDE}
 except Exception:
