@@ -80,7 +80,7 @@ async def main():
     # 13/12/2026 : le robot n° 1 surveille aussi les passages programmés que GitHub oublie, et met en file les robots suivants.
     if os.environ.get("ROBOT") == "1": asyncio.create_task(gardien.boucle(FIN))
     async with httpx.AsyncClient(timeout=20) as c:
-        fourn = asyncio.gather(boucle_fourn(c), boucle_fourn(c, membres=True))   # 14/12/2026 : + voie réservée aux clics des membres
+        fourn = asyncio.gather(boucle_fourn(c), boucle_fourn(c, membres=True), boucle_fourn(c, membres=True))   # 15/12/2026 : 2 voies réservées aux clics des membres
         while time.time() < FIN:
             r = None
             try:
