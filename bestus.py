@@ -238,14 +238,16 @@ async def en_europe(p, trad, vref):
         racs = [r for r in (moteur.racines(q), moteur.racines(p["nom"])) if r]
         l = [moteur.propre(a) for a in brut.values()]
         l = [a for a in l if moteur.pertinente(a, racs) and a.get("image")][:12]
-        meme = 0
+        meme, sites = 0, set()
         if l and vref is not None:
             imgs = await asyncio.gather(*(moteur.charger_image(a["image"]) for a in l))
-            ok = [x for x in imgs if x is not None]
-            if ok:
-                sims = moteur.empreintes(ok) @ vref
+            paires = [(a, x) for a, x in zip(l, imgs) if x is not None]
+            if paires:
+                sims = moteur.empreintes([x for _, x in paires]) @ vref
                 meme = int((sims >= 0.86).sum())
-        res[code] = {"lues": len(brut), "surLeNom": len(l), "memeProduit": meme}
+                # 14/12/2026 : boutiques européennes distinctes qui vendent le même produit (Fenêtre Europe).
+                sites = {(moteur.site_de(a) or "").removeprefix("www.") for (a, _), s_ in zip(paires, sims) if s_ >= 0.86} - {""}
+        res[code] = {"lues": len(brut), "surLeNom": len(l), "memeProduit": meme, "boutiques": sorted(sites)}
     await asyncio.gather(*(pays(c) for c in EUROPE))
     return res
 
@@ -519,16 +521,18 @@ async def main():
     print(f"annuaire : {len(verifiees)} boutiques vérifiées, {sum(1 for b in verifiees if b['nbPubs'])} avec des pubs actives", flush=True)
     boutiques += await remplacer(verifiees, boutiques)
     await marquer_rares(boutiques)
-    if os.environ.get("SANS_EUROPE"):
-        json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
-        print(f"fini (sans Europe) : {len(tout)} produits, {round(time.time() - t0)} s", flush=True); return
-    trads = traduire(sorted({p["nom"] for p in tout}))
-    for p in tout:
-        if p.get("pays") in EUROPE: p["europe"], p["absentEurope"] = {}, None; continue   # produit déjà vendu en Europe
-        img = await moteur.charger_image(p["image"])
-        vref = moteur.empreintes([img])[0] if img is not None else None
-        p["europe"] = await en_europe(p, trads.get(p["nom"]) or {}, vref)
-        p["absentEurope"] = all(v["memeProduit"] == 0 for v in p["europe"].values())
+    # 14/12/2026 : Meta bloque après ~230 pages, la vérification Europe (en dernier) ne lisait jamais rien et marquait tout
+    # « absent d'Europe ». Elle est faite par son propre robot (europe.py, passages séparés) ; ici, on ne conclut plus rien.
+    if os.environ.get("SANS_EUROPE", "1") == "1":
+        for p in tout: p["europe"], p["absentEurope"] = None, None
+    else:
+        trads = traduire(sorted({p["nom"] for p in tout}))
+        for p in tout:
+            if p.get("pays") in EUROPE: p["europe"], p["absentEurope"] = {}, None; continue   # produit déjà vendu en Europe
+            img = await moteur.charger_image(p["image"])
+            vref = moteur.empreintes([img])[0] if img is not None else None
+            p["europe"] = await en_europe(p, trads.get(p["nom"]) or {}, vref)
+            p["absentEurope"] = all(v["memeProduit"] == 0 for v in p["europe"].values())
     json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees, "temps": round(time.time() - t0)}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
     print(f"fini : {len(tout)} produits, {sum(1 for p in tout if p.get('absentEurope'))} sans pub en Europe, {round(time.time() - t0)} s", flush=True)
     if URL and CLE and os.environ.get("ENVOYER"):

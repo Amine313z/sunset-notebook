@@ -1,0 +1,23 @@
+name: europe
+# 14/12/2026 : Fenêtre Europe de Monark. Best-sellers US vérifiés en France, Allemagne, Espagne, Italie, 4 passages par jour
+# (en dehors des passages de bestus), les produits les moins récemment vérifiés d'abord.
+on:
+  schedule: [{ cron: '0 5,11,17,23 * * *' }]
+  workflow_dispatch:
+    inputs:
+      n: { description: "produits à vérifier", default: '45' }
+concurrency: { group: europe, cancel-in-progress: false }
+jobs:
+  e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - run: python europe.py
+        env:
+          EUROPE_N: ${{ inputs.n || '45' }}
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
