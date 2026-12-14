@@ -1,0 +1,26 @@
+name: tri_produits
+# 14/12/2026 (Amine) : juge sévère sur les produits best-sellers (Produits gagnants), chaque jour après le tri des boutiques.
+on:
+  schedule: [{ cron: '30 7 * * *' }]
+  workflow_dispatch:
+    inputs:
+      appliquer: { description: "1 = envoyer le verdict, 0 = rapport seul", default: '0' }
+      essai: { description: "fichier de produits du dépôt (essai)", default: '' }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - run: python tri_produits.py
+        env:
+          APPLIQUER: ${{ github.event_name == 'schedule' && '0' || inputs.appliquer }}
+          ESSAI_FICHIER: ${{ inputs.essai }}
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tri_produits, path: tri_produits.json }
