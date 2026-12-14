@@ -9,7 +9,7 @@ API = "https://api.github.com/repos/" + os.environ.get("GH_REPO", "Amine313z/sun
 H = {"Authorization": "Bearer " + os.environ.get("GH_TOKEN", ""), "Accept": "application/vnd.github+json"}
 # Horaires UTC (heure, minute), les mêmes que les « cron » des fichiers .yml.
 PLAN = {
-    "bestus.yml": [(2, 0), (10, 0), (18, 0)],
+    "bestus.yml": [(2, 0), (8, 0), (14, 0), (20, 0)],
     "tri.yml": [(7, 0)],
     "annuaire.yml": [(5, 30), (9, 30), (13, 30), (17, 30), (21, 30)],
 }

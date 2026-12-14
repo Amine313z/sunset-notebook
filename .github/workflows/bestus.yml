@@ -1,7 +1,7 @@
 name: bestus
 # Chaque nuit : best-sellers US, boutiques de Concurrents tirées des pubs Meta, vérification de l'annuaire et remplacement des boutiques sans pub.
 on:
-  schedule: [{ cron: '0 2,10,18 * * *' }]   # 13/12 : 3 passages par jour
+  schedule: [{ cron: '0 2,8,14,20 * * *' }]   # 14/12 : 4 passages par jour, mots tournés
   workflow_dispatch:
     inputs:
       annuaire: { description: "boutiques de l'annuaire à vérifier", default: '200' }

@@ -24,6 +24,26 @@ NICHES = {
     "sommeil": ["sleep pillow", "neck pillow", "sleep better"],
 }
 NICHES["mode"] = ["women accessories", "jewelry", "handbag", "women clothing", "sunglasses"]
+# 14/12/2026 (Amine : 80 à 100 concurrents par niche) : plus de mots par niche, tournés à chaque passage (4 passages par jour).
+# Chaque passage lit 4 mots aux États-Unis et 2 dans les autres pays ; en 2 jours tous les mots ont été lus.
+PLUS_MOTS = {
+    "maison": ["problem solving gadget", "home hack", "space saving", "smart home device", "bathroom gadget", "laundry gadget"],
+    "cuisine": ["kitchen hack", "food storage", "vegetable chopper", "smart kitchen", "coffee gadget", "meal prep"],
+    "animaux": ["dog harness", "cat litter", "pet feeder", "dog bed", "pet camera", "dog training"],
+    "beaute": ["skincare device", "hair removal", "led mask", "hair straightener brush", "nail kit", "teeth whitening"],
+    "sport": ["resistance bands", "massage gun", "ab workout", "yoga accessories", "recovery tool", "pilates"],
+    "voiture": ["car vacuum", "phone holder car", "dash cam", "car seat gap", "tire inflator", "car interior"],
+    "bebe": ["baby monitor", "baby carrier", "baby bottle", "montessori toy", "baby safety", "baby bath"],
+    "gadgets": ["portable charger", "wireless earbuds", "mini projector", "magnetic phone", "smart tracker", "neck fan"],
+    "bureau": ["ergonomic", "monitor light", "desk organizer", "keyboard", "cable management", "laptop stand"],
+    "jardin": ["garden hose", "plant pot", "solar fountain", "lawn tool", "pest control", "outdoor lighting"],
+    "sommeil": ["sleep mask", "white noise", "cooling pillow", "anti snoring", "sleep aid", "mouth tape"],
+    "mode": ["minimalist wallet", "hair accessories", "shapewear", "watch", "earrings", "travel bag"],
+}
+_passe = int(time.time() // 21600)
+for _n, _l in PLUS_MOTS.items():
+    _tous = NICHES[_n] + [m for m in _l if m not in NICHES[_n]]
+    NICHES[_n] = [_tous[(_passe * 4 + i) % len(_tous)] for i in range(4)]
 # Mêmes niches lues en France (boutiques de Concurrents).
 NICHES_FR = {
     "maison": ["rangement maison", "lampe led", "nettoyage maison"], "cuisine": ["ustensile cuisine", "gadget cuisine"],
