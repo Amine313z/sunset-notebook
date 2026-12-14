@@ -46,6 +46,7 @@ CADEAU = ("gift card", "carte cadeau", "shipping protection", "insurance", "rout
 
 # 14/12/2026 (Amine) : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
 # généraliste ou grande enseigne, pas une boutique de niche comme ses exemples (fontaine à chat, correcteur de posture...).
+BANAL_SEUIL = 0.03   # 14/12/2026 : au-dessus = produit de tous les jours (bougie, t-shirt, sac, drap), retiré (essai validé)
 GROS_CATALOGUE = 500   # 14/12/2026 (Amine) : 500 produits ou plus = grande marque / généraliste
 NOUVEAU = True   # 14/12/2026 : retrait des grandes marques validé par Amine (seuil 500) ; le rangement dans une autre niche est coupé (2 erreurs sur 3)
 
@@ -104,7 +105,9 @@ async def juger(b, sem):
     if not tops: return None
     vers = None and max(ailleurs, key=ailleurs.get) if ailleurs and not oui and ailleurs[max(ailleurs, key=ailleurs.get)] * 2 >= len(tops) else None
     gros = (b.get("_catalogue") or 0) >= GROS_CATALOGUE
-    return {"banal": round(ecarts[0], 3) if ecarts else None, "ok": oui > 0 and not gros, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
+    bn = round(ecarts[0], 3) if ecarts else None
+    est_banal = bn is not None and bn > BANAL_SEUIL
+    return {"banal": bn, "est_banal": est_banal, "ok": oui > 0 and not gros and not est_banal, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
 
 
 async def main():
@@ -125,6 +128,7 @@ async def main():
             if v["ok"]: garde += 1; continue
             raison = ", ".join(f"{t} ({k})" for k, t in v["tops"])
             x = {"origine": b["origine"], "niche": b["niche"], "raison": raison}
+            if v.get("est_banal") and not v["gros"]: x["raison"] = f"produit banal ({v['banal']:+.3f}) : " + raison
             if v["gros"]: x["raison"] = f"grande marque ou boutique généraliste ({b.get('_catalogue')} produits ou plus) : " + raison
             elif v["vers"]: x["vers"] = v["vers"]; x["raison"] = f"rangée dans {v['vers']} : " + raison
             if not NOUVEAU:
