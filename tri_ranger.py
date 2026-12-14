@@ -8,6 +8,11 @@ import moteur
 import tri
 from bestus import scores_niches, ANNUAIRE, URL, H
 
+# Contrôle du 14/12 : déplacements faux vus dans l'essai (brosse de jante, tapis de marche, sac à langer, plumeau voiture, draisienne).
+NE_PAS_BOUGER = {"https://vikingcarcare.com", "https://kuipers-fitness.de", "https://blondeetbruneenlayette.com", "https://cozyhoome.com", "https://guardianbikes.com"}
+tri.MOTS["beaute-outils"] += ["mascara", "lipstick", "eyeliner", "brow", "cils", "épilat", "epilat", "shaver", "rasoir", "teeth", "dents"]
+tri.MOTS["animaux"] += ["litter", "litière", "meow", "paw", "patte", "chien", "chat", "kitty", "puppy"]
+
 
 async def juger(b, sem):
     prods = await tri.produits_de(b, sem)
@@ -15,12 +20,14 @@ async def juger(b, sem):
     im = await moteur.charger_image(prods[0][0])
     if im is None: return None
     titre = prods[0][1] or ""
+    if b["origine"] in NE_PAS_BOUGER or tri.mot_de_niche(titre, b["niche"]): return None
     best = scores_niches(moteur.empreintes([im])[0], titre)
-    top = max(best, key=best.get)
-    vers = ANNUAIRE.get(top)
-    if not vers or vers == b["niche"]: return None
-    if tri.mot_de_niche(titre, b["niche"]) or not tri.mot_de_niche(titre, vers): return None
-    return {"origine": b["origine"], "de": b["niche"], "vers": vers, "titre": titre}
+    vers = ANNUAIRE.get(max(best, key=best.get))
+    # 1) photo et mot du nom d'accord sur une autre niche ; 2) sinon, un seul autre jeu de mots du nom colle (litière -> animaux).
+    if not (vers and vers != b["niche"] and tri.mot_de_niche(titre, vers)):
+        autres = {n for n in set(ANNUAIRE.values()) if n != b["niche"] and tri.mot_de_niche(titre, n)}
+        vers = autres.pop() if len(autres) == 1 else None
+    return {"origine": b["origine"], "de": b["niche"], "vers": vers, "titre": titre} if vers else None
 
 
 async def main():
