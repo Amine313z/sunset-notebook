@@ -72,15 +72,29 @@ async def produits_de(b, sem):
     return out
 
 
+# 14/12/2026 (Amine : « produits trop banals ») : produit de tous les jours ou produit gagnant (résout un problème, effet « wow ») ?
+# Pour l'instant en ESSAI seulement : affiché dans le rapport (« (banal) »), rien n'est retiré avant validation d'Amine.
+BANAL = ["a plain t-shirt", "a plain sweater", "a scented candle", "a coffee mug", "a sofa", "a bed with sheets", "a plain dress",
+         "a pair of sneakers", "a plain bag", "a picture frame", "a vase", "a rug on the floor", "plain socks", "a lamp", "a chair"]
+GAGNANT = ["an innovative gadget that solves an everyday problem", "a clever problem-solving product shown in use",
+           "a new invention demonstrated by a person", "a product with a surprising before and after result", "a smart device with a unique feature"]
+_BG, BANALS = {}, []
+def banal(vimg, titre):
+    if not _BG: _BG["b"], _BG["g"] = bestus.textes_emb(["a photo of " + x for x in BANAL]), bestus.textes_emb(["a photo of " + x for x in GAGNANT])
+    sb, sg = float((vimg @ _BG["b"].T).max()), float((vimg @ _BG["g"].T).max())
+    return sb - sg
+
+
 async def juger(b, sem):
     prods = await produits_de(b, sem)
     cles = CLE_DE.get(b["niche"], [])
     if not prods or not cles: return None
     imgs = await asyncio.gather(*(moteur.charger_image(src) for src, _ in prods))
-    oui, tops, ailleurs = 0, [], {}
+    oui, tops, ailleurs, ecarts = 0, [], {}, []
     for im, (_, t) in zip(imgs, prods):
         if im is None: continue
-        best = scores_niches(moteur.empreintes([im])[0], t)
+        e = moteur.empreintes([im])[0]; ecarts.append(banal(e, t))
+        best = scores_niches(e, t)
         top = max(best, key=best.get)
         if any(dans_niche(best, c) for c in cles) or (top != "hors" and mot_de_niche(t, b["niche"])): oui += 1
         # Autre niche de l'annuaire où ce produit irait (photo dans la niche ET un mot du nom qui le confirme).
@@ -90,7 +104,7 @@ async def juger(b, sem):
     if not tops: return None
     vers = None and max(ailleurs, key=ailleurs.get) if ailleurs and not oui and ailleurs[max(ailleurs, key=ailleurs.get)] * 2 >= len(tops) else None
     gros = (b.get("_catalogue") or 0) >= GROS_CATALOGUE
-    return {"ok": oui > 0 and not gros, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
+    return {"banal": round(ecarts[0], 3) if ecarts else None, "ok": oui > 0 and not gros, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
 
 
 async def main():
@@ -107,6 +121,7 @@ async def main():
         vs = await asyncio.gather(*(juger(b, sem) for b in lot))
         for b, v in zip(lot, vs):
             if v is None: inconnu += 1; continue
+            if v.get("banal") is not None: BANALS.append((v["banal"], b["niche"], b["origine"], (v["tops"] or [("", "")])[0][1]))
             if v["ok"]: garde += 1; continue
             raison = ", ".join(f"{t} ({k})" for k, t in v["tops"])
             x = {"origine": b["origine"], "niche": b["niche"], "raison": raison}
@@ -121,6 +136,12 @@ async def main():
             rapport.append(f"{b['niche']:16} {b['origine']:45} {x['raison']}")
         print(f"{i + len(lot)}/{len(bts)} : gardées {garde}, hors niche {len(retirer)}, illisibles {inconnu}", flush=True)
     print("\n".join(rapport), flush=True)
+    # Essai « banal » : les 40 plus banales et les 20 plus « gagnantes », pour régler le seuil avec Amine.
+    BANALS.sort(reverse=True)
+    print("\n(banal) plus banales :", flush=True)
+    for x in BANALS[:40]: print(f"(banal) {x[0]:+.3f} {x[1]:16} {x[2]:45} {x[3]}", flush=True)
+    print("(banal) plus gagnantes :", flush=True)
+    for x in BANALS[-20:]: print(f"(banal) {x[0]:+.3f} {x[1]:16} {x[2]:45} {x[3]}", flush=True)
     json.dump(retirer, open("tri.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     par = {}
     for x in retirer: par[x["niche"]] = par.get(x["niche"], 0) + 1
