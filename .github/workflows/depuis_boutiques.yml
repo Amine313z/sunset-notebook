@@ -1,0 +1,25 @@
+name: depuis-boutiques
+# 15/12/2026 (Amine) : produits gagnants tirés des boutiques concurrentes déjà en base (pas de lecture Meta). 2 fois par jour.
+on:
+  schedule: [{ cron: '50 4,16 * * *' }]
+  workflow_dispatch:
+concurrency: { group: depuis-boutiques, cancel-in-progress: false }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
+      - run: python depuis_boutiques.py
+        env:
+          ENVOYER: '1'
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+      - run: python photos.py
+        if: always()
+        env:
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
