@@ -8,6 +8,18 @@ H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
 UA = {"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36", "accept": "application/json"}
 
 
+async def page_produit(c, url):
+    """Page produit publique (comme un visiteur) : balises og:image, og:title et prix affiché."""
+    r = await c.get(url, headers={"user-agent": UA["user-agent"], "accept": "text/html"}, timeout=20, follow_redirects=True)
+    if r.status_code != 200: return {}
+    h = r.text
+    meta = lambda k: (re.search(r'<meta[^>]+(?:property|name)=["\']' + k + r'["\'][^>]+content=["\']([^"\']+)', h) or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']' + k + r'["\']', h) or [None, None])[1]
+    img, titre, prix = meta("og:image"), meta("og:title"), meta("product:price:amount") or meta("og:price:amount")
+    if not img: return {}
+    import html as _h
+    return {"image": _h.unescape(img), "title": _h.unescape(titre or ""), "variants": [{"price": (prix or "").replace(",", ".")}], "product_type": "", "body_html": _h.unescape(meta("og:description") or "")}
+
+
 async def lire(c, p, sem):
     """Fichier public /products/<produit>.json ; Shopify limite le rythme (429) : une boutique à la fois, pause, jamais de contournement."""
     u = re.sub(r"[?#].*$", "", p["url"]).rstrip("/") + ".json"
@@ -15,8 +27,11 @@ async def lire(c, p, sem):
         try:
             r = await c.get(u, headers=UA, timeout=20, follow_redirects=True)
             await asyncio.sleep(1.5)
-            if r.status_code != 200: return {"cle": p["cle"]}
-            d = (r.json() or {}).get("product") or {}
+            if r.status_code == 429: return {"cle": p["cle"]}   # limite de rythme : on ne force pas, essai au prochain passage
+            d = (r.json() or {}).get("product") or {} if r.status_code == 200 else {}
+            if not d:   # 15/12/2026 : fiche .json absente (boutique traduite, redirection) : photo et titre publics de la page (og:image)
+                d = await page_produit(c, p["url"])
+                await asyncio.sleep(1.5)
         except Exception:
             return {"cle": p["cle"]}
     src = lambda x: x.get("src") if isinstance(x, dict) else x if isinstance(x, str) else None
