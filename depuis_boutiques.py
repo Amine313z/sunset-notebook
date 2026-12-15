@@ -9,7 +9,7 @@ import httpx
 import moteur
 import bestus as B
 
-INVERSE = {v: k for k, v in B.ANNUAIRE.items()}
+INVERSE = {v: k for k, v in B.ANNUAIRE.items() if k != "sommeil"}   # « sommeil » partage l'annuaire « maison »
 
 
 def produits_de(bt, deja):
@@ -21,14 +21,14 @@ def produits_de(bt, deja):
     if not pubs or B.PAS_ECOM.search(texte) or re.search(r"whatsapp|^lp\.|^go\.|^try\.", hote): return n, []
     groupes = {}
     for a in pubs: groupes.setdefault(B.slug_de(a["lien"]), []).append(a)
-    seul = len(groupes) == 1
+    principal = max(groupes, key=lambda k: max(a.get("jours") or 0 for a in groupes[k]))   # produit de sa plus vieille pub
     out = []
     for slug, l in groupes.items():
         l.sort(key=lambda a: -(a.get("jours") or 0))
         a0 = l[0]
         cle = hote + "|" + slug
         if (a0.get("jours") or 0) < B.JOURS_TENDANCE or cle in deja or ("www." + cle) in deja: continue
-        nb = max(len(l), bt.get("nb_pubs") or 0) if seul else len(l)   # boutique d'un seul produit : toutes ses pubs sont pour lui
+        nb = max(len(l), bt.get("nb_pubs") or 0) if slug == principal else len(l)   # produit principal : les pubs actives de la boutique (la base n'en garde que 6)
         g = {"cle": cle, "niche": n, "site": hote, "slug": slug, "url": f"https://{hote}/products/{slug}", "pays": bt.get("pays") or "US",
              "page": bt.get("page") or a0.get("page"), "titrePub": B.titre_pub(a0), "texte": (a0.get("texte") or "")[:300], "image": a0["image"],
              "video": any(a.get("video") for a in l), "jours": a0.get("jours") or 0, "debut": a0.get("debut"), "nbPubs": nb,
@@ -73,4 +73,6 @@ async def main():
             except Exception as e: print("préparation fournisseurs :", type(e).__name__, flush=True)
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try: asyncio.run(main())
+    except RuntimeError as e:
+        if "Event loop is closed" not in str(e): raise
