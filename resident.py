@@ -10,6 +10,48 @@ FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 PAUSE_META = 0
 
+# 15/12/2026 : chef d'orchestre. Chaque robot pointe chaque minute (état, version, freinage) et se met à jour seul :
+# dès qu'un nouveau code est publié, il finit ses tâches en cours, s'arrête, et le 1er robot du relais relance le relais.
+ROBOT = os.environ.get("ROBOT", "?")
+WF = os.environ.get("GITHUB_WORKFLOW_REF", "").split("@")[0].rsplit("/", 1)[-1] or "run.yml"
+ID = WF.replace(".yml", "") + "-" + ROBOT
+VERSION = os.environ.get("GITHUB_SHA", "")
+DEBUT = time.time()
+TACHES = set()
+GH = {"Authorization": "Bearer " + os.environ.get("GH_TOKEN", ""), "Accept": "application/vnd.github+json"}
+
+
+async def pointer(c):
+    while time.time() < FIN:
+        try:
+            await c.post(URL + "/api/admin/robots/pointer", headers=H, timeout=15, json={
+                "id": ID, "role": "resident", "version": VERSION[:7], "run": os.environ.get("GITHUB_RUN_ID", ""),
+                "debut": int(DEBUT * 1000), "freine": int(PAUSE_META * 1000), "taches": len(TACHES), "infos": {"finDans": int((FIN - time.time()) / 60)}})
+        except Exception as e:
+            print("pointer :", type(e).__name__, flush=True)
+        await asyncio.sleep(60)
+
+
+async def surveiller_version(c):
+    global FIN
+    repo = os.environ.get("GH_REPO", "")
+    while time.time() < FIN and repo and VERSION:
+        await asyncio.sleep(180)
+        try:
+            r = await c.get(f"https://api.github.com/repos/{repo}/commits/main", headers=GH, timeout=20)
+            sha = r.json().get("sha", "") if r.status_code == 200 else ""
+        except Exception:
+            sha = ""
+        if sha and sha != VERSION:
+            print(time.strftime("%H:%M:%S"), "nouveau code", sha[:7], ": fin des tâches en cours puis relance", flush=True)
+            FIN = time.time()
+            if ROBOT in ("1", "3", "5"):   # un seul robot par relais relance le relais (il attend son tour derrière l'ancien)
+                try:
+                    await c.post(f"https://api.github.com/repos/{repo}/actions/workflows/{WF}/dispatches", json={"ref": "main"}, headers=GH, timeout=20)
+                except Exception as e:
+                    print("relance :", type(e).__name__, flush=True)
+            return
+
 
 async def traiter(c, dem):
     if dem.get("base") and dem.get("image"):
@@ -84,17 +126,18 @@ async def boucle_fourn(c, membres=False):
 
 async def main():
     await moteur.demarrer()
-    taches = set()
+    taches = TACHES
     # 13/12/2026 : le robot n° 1 surveille aussi les passages programmés que GitHub oublie, et met en file les robots suivants.
     if os.environ.get("ROBOT") == "1": asyncio.create_task(gardien.boucle(FIN))
     async with httpx.AsyncClient(timeout=20) as c:
+        asyncio.create_task(pointer(c)); asyncio.create_task(surveiller_version(c))
         fourn = asyncio.gather(boucle_fourn(c), boucle_fourn(c, membres=True))   # 15/12/2026 : retour à 1 voie membres (à 2, le processeur partagé rendait chaque recherche 2 à 3 fois plus lente)
         while time.time() < FIN:
             r = None
             try:
                 if time.time() < PAUSE_META: await asyncio.sleep(5); continue
                 if len(taches) < 3:
-                    r = await c.get(URL + "/api/admin/pubs/prendre", headers=H, timeout=40)
+                    r = await c.get(URL + "/api/admin/pubs/prendre?robot=" + ID, headers=H, timeout=40)
                     dem = r.json().get("demande") if r.status_code == 200 else None
                     if dem:
                         t = asyncio.create_task(traiter(c, dem)); taches.add(t); t.add_done_callback(taches.discard)
