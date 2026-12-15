@@ -80,7 +80,7 @@ async def traiter(c, dem):
         # 15/12/2026 : rien lu chez Meta (ce robot est freiné) : la demande repart chez un autre robot, et celui-ci fait une pause.
         if not res.get("pubsLues"):
             global PAUSE_META
-            PAUSE_META = time.time() + 600; corps["rejouer"] = True
+            PAUSE_META = time.time() + 180; corps["rejouer"] = True   # 15/12/2026 : 3 min au lieu de 10 (test de charge : 4 robots à l'arrêt 10 min en même temps)
             print("Meta freine ce robot : pause de 10 min, demande rendue aux autres", flush=True)
     except Exception as e:
         print("erreur :", type(e).__name__, flush=True); corps = {"id": dem["id"], "erreur": str(e)[:300]}
