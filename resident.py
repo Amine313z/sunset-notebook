@@ -10,7 +10,7 @@ FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 PAUSE_META = 0
 
-# 15/12/2026 : chef d'orchestre. Chaque robot pointe chaque minute (état, version, freinage) et se met à jour seul :
+# 15/12/2026 (testé) : chef d'orchestre. Chaque robot pointe chaque minute (état, version, freinage) et se met à jour seul :
 # dès qu'un nouveau code est publié, il finit ses tâches en cours, s'arrête, et le 1er robot du relais relance le relais.
 ROBOT = os.environ.get("ROBOT", "?")
 WF = os.environ.get("GITHUB_WORKFLOW_REF", "").split("@")[0].rsplit("/", 1)[-1] or "run.yml"
