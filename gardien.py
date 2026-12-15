@@ -9,7 +9,9 @@ API = "https://api.github.com/repos/" + os.environ.get("GH_REPO", "Amine313z/sun
 H = {"Authorization": "Bearer " + os.environ.get("GH_TOKEN", ""), "Accept": "application/vnd.github+json"}
 # Horaires UTC (heure, minute), les mêmes que les « cron » des fichiers .yml.
 PLAN = {
-    "bestus.yml": [(2, 0), (8, 0), (14, 0), (20, 0)],
+    # 15/12/2026 : 8 passages par jour (mêmes horaires que les .yml) ; GitHub avait sauté Europe et le 2e relais.
+    "bestus.yml": [(h, 0) for h in range(0, 24, 3)],
+    "europe.yml": [(h, 30) for h in range(1, 23, 3)],
     "tri.yml": [(7, 0)],
     "annuaire.yml": [(5, 30), (9, 30), (13, 30), (17, 30), (21, 30)],
 }
@@ -58,6 +60,9 @@ async def verifier(c, essai=False):
         if ouvert is None: ouvert = await serveur_ouvert(c)
         if not ouvert: print("gardien : serveur fermé, relance de", wf, "repoussée", flush=True); continue
         await lancer(c, wf, essai)
+    # 2e relais de lecteurs (run2) : toujours un en marche ou en file.
+    actifs = [r for r in await runs(c, "run2.yml", 5) if r["status"] in ("queued", "pending", "waiting", "requested", "in_progress")]
+    if not actifs: await lancer(c, "run2.yml", essai)
 
 
 async def chaine(c, essai=False):
