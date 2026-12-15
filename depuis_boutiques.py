@@ -9,6 +9,7 @@ import httpx
 import moteur
 import bestus as B
 
+RECENTS = set()
 INVERSE = {v: k for k, v in B.ANNUAIRE.items() if k != "sommeil"}   # « sommeil » partage l'annuaire « maison »
 
 
@@ -43,6 +44,8 @@ async def main():
     async with httpx.AsyncClient(timeout=120) as c:
         d = (await c.get(URL + "/api/admin/bestus/source-boutiques?n=3000", headers=H)).json()
     deja = set(d.get("deja") or [])
+    RECENTS.update(urlparse(b["origine"]).netloc.removeprefix("www.") for b in d.get("boutiques") or [] if (b.get("maj") or 0) > (time.time() - 3 * 86400) * 1000)
+    print("boutiques relues depuis moins de 3 jours :", len(RECENTS), flush=True)
     par_niche, cache = {}, {}
     for bt in d.get("boutiques") or []:
         n, prods = produits_de(bt, deja)
@@ -59,9 +62,21 @@ async def main():
         for g in prods:
             if g["cle"] not in uniq or g["score"] > uniq[g["cle"]]["score"]: uniq[g["cle"]] = g
         fin, st = await B.finaliser(n, list(uniq.values()), cache)
+        # 15/12/2026 (Amine, sources vérifiées) : une pub qui tourne sans coupure depuis 60 jours ou plus est un signe de rentabilité,
+        # même avec 1 ou 2 pubs connues. Garde-fous : boutique relue il y a moins de 3 jours (pub encore active, sinon le produit
+        # n'est plus renvoyé et sort de la liste au bout de 7 jours) et même tri de niche que les autres produits.
+        pris = {p["cle"] for p in fin}
+        longs = [g for g in uniq.values() if g["cle"] not in pris and (g["jours"] or 0) >= 60 and g["site"] in RECENTS]
+        mp, jm, pn = B.MIN_PUBS, B.JOURS_MIN, B.PAR_NICHE
+        B.MIN_PUBS, B.JOURS_MIN, B.PAR_NICHE = 1, 60, 40
+        try: fin2, st2 = await B.finaliser(n, longs, cache)
+        finally: B.MIN_PUBS, B.JOURS_MIN, B.PAR_NICHE = mp, jm, pn
+        fin2 = [g for g in fin2 if not g.get("demarre")]
+        for g in fin2: g["preuve"] = "duree"
+        fin += fin2
         for p in fin: p["europe"], p["absentEurope"] = None, None
         tout += fin
-        print(f"{n:10} {st}", flush=True)
+        print(f"{n:10} {st} + 60 jours : {len(fin2)}", flush=True)
     print(f"fini : {len(tout)} nouveaux produits", flush=True)
     json.dump(tout, open("depuis_boutiques.json", "w", encoding="utf-8"), ensure_ascii=False)
     if os.environ.get("ENVOYER") and tout:
