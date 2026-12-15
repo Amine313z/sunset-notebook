@@ -142,13 +142,13 @@ async def lire(url, brut):
             print(f"Meta bloque toujours après {ETAT['pages']} pages : arrêt des lectures pour cette nuit", flush=True)
             ETAT["bloque"] = True
 MOTS_TRAD = {}
-JOURS_MIN = 30           # choix Monark (à valider) : une pub qui tourne depuis 30 jours ou plus
+JOURS_MIN = 21           # 15/12/2026 (Amine : « on est trop restreint ») : 21 jours au lieu de 30 ; le label Best-seller (30 j) est calculé côté app
 # 14/12/2026 (Amine : « il faut voir 2-3 semaines, mais savoir si le produit a du succès ») : classement Tendance.
 # Produit dont la pub tourne depuis 14 à 29 jours ET qui montre déjà du succès (5 pubs ou plus, 2 boutiques ou plus, ou 4 versions).
-JOURS_TENDANCE, TENDANCE_PAR_NICHE = 14, 8
-PAR_NICHE = 15           # produits gardés par niche
+JOURS_TENDANCE, TENDANCE_PAR_NICHE = 7, 25   # 15/12/2026 : dès 7 jours, 25 par niche
+PAR_NICHE = 40           # produits gardés par niche (15/12/2026 : 40 au lieu de 15)
 # 13/12/2026 (Amine) : un best-seller = pub de 30 jours ou plus ET (5 pubs actives ou plus sur le produit OU 3 boutiques ou plus qui le vendent).
-MIN_PUBS, MIN_BOUTIQUES = 5, 3
+MIN_PUBS, MIN_BOUTIQUES = 3, 2   # 15/12/2026 : base plus large
 VERIF_PAR_NICHE = 15     # nouvelles boutiques dont on lit toutes les pubs, par niche et par passage (3 passages par jour)
 VERIF_GARDE = 3 * 86400  # une boutique vérifiée n'est pas relue pendant 3 jours (mémoire gardée entre les passages)
 FICHIER_VERIF = "verif_cache.json"
@@ -492,7 +492,7 @@ async def finaliser(n, prods, cache):
     for g in garde:
         j = g["jours"] or 0
         if not (JOURS_TENDANCE <= j < JOURS_MIN) or g["site"] in vus: continue
-        if not (g["nbPubs"] >= 5 or (g.get("nbBoutiques") or 1) >= 2 or (g.get("versions") or 1) >= 4): continue
+        if not (g["nbPubs"] >= 3 or (g.get("nbBoutiques") or 1) >= 2 or (g.get("versions") or 1) >= 3): continue
         g["demarre"] = True
         g["vitesse"] = round((g["nbPubs"] + 3 * ((g.get("nbBoutiques") or 1) - 1) + (g.get("versions") or 1) / 2 + 2 * g.get("nouvelles7j", 0)) / max(j, 1) * 7, 2)
         g["score"] = round(g["vitesse"] * 100)
