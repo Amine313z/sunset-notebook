@@ -8,6 +8,9 @@ H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
 FIN = time.time() + float(os.environ.get("DUREE_MIN", "345")) * 60
 
 
+PAUSE_META = 0
+
+
 async def traiter(c, dem):
     if dem.get("base") and dem.get("image"):
         try: corps = {"id": dem["id"], "resultat": await moteur.photo_seule(dem["base"], dem["image"])}
@@ -32,6 +35,11 @@ async def traiter(c, dem):
         dm.partiel = partiel
         res = await moteur.pubs(dm)
         corps = {"id": dem["id"], "resultat": res}
+        # 15/12/2026 : rien lu chez Meta (ce robot est freiné) : la demande repart chez un autre robot, et celui-ci fait une pause.
+        if not res.get("pubsLues"):
+            global PAUSE_META
+            PAUSE_META = time.time() + 600; corps["rejouer"] = True
+            print("Meta freine ce robot : pause de 10 min, demande rendue aux autres", flush=True)
     except Exception as e:
         print("erreur :", type(e).__name__, flush=True); corps = {"id": dem["id"], "erreur": str(e)[:300]}
     for _ in range(3):
@@ -84,6 +92,7 @@ async def main():
         while time.time() < FIN:
             r = None
             try:
+                if time.time() < PAUSE_META: await asyncio.sleep(5); continue
                 if len(taches) < 3:
                     r = await c.get(URL + "/api/admin/pubs/prendre", headers=H, timeout=40)
                     dem = r.json().get("demande") if r.status_code == 200 else None
