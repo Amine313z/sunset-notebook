@@ -1,0 +1,28 @@
+name: run3
+# 15/12/2026 (Amine : test maintenant) : 3e relais lancé à la main, nouveau code tout de suite, 4 h seulement (pas de passage programmé).
+on:
+  workflow_dispatch:
+concurrency: { group: run3, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    # 13/12/2026 : deux robots en même temps (même file d'attente) : deux fois plus de membres servis en parallèle.
+    strategy:
+      matrix: { robot: [5, 6] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 250
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: clip-b32 }
+      - run: pip install -q -r requirements.txt && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium
+      - run: python resident.py
+        env:
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+          ROBOT: ${{ matrix.robot }}
+          DUREE_MIN: "240"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
