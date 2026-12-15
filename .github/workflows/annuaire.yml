@@ -1,7 +1,7 @@
 name: annuaire
 # Toutes les 4 h : pubs Meta de 120 boutiques de l'annuaire (rythme lent, sous le seuil où Meta bloque). Pas à 2 h (passage de nuit).
 on:
-  schedule: [{ cron: '30 5,9,13,17,21 * * *' }]
+  schedule: [{ cron: '30 */2 * * *' }]
   workflow_dispatch:
     inputs:
       n: { description: 'boutiques à vérifier', default: '120' }
