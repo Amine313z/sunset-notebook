@@ -147,6 +147,12 @@ CLIENT = httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Age
 
 
 async def charger_image(src):
+    # 15/12/2026 : les images minuscules (pixel de suivi, icône) faisaient planter la comparaison (« mean must have 1 elements ») : ignorées.
+    im = await _charger_image(src)
+    return im if im is not None and min(im.size) >= 32 else None
+
+
+async def _charger_image(src):
     try:
         if src.startswith("data:"):
             return Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1]))).convert("RGB")
