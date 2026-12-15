@@ -18,6 +18,6 @@ jobs:
       - run: python bestus.py
         env:
           SEULEMENT_ANNUAIRE: '1'
-          ANNUAIRE_N: ${{ inputs.n || '120' }}
+          ANNUAIRE_N: ${{ inputs.n || '180' }}
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}

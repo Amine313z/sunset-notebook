@@ -299,6 +299,8 @@ async def annuaire(liste):
              "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": len(brut)}
         # Recherche vide ou Meta bloqué : on ne sait pas (-1), la boutique n'est PAS notée « sans pub ».
         if not brut or ETAT["bloque"]: r["nbPubs"] = -1 if not l else r["nbPubs"]
+        # 16/12/2026 : vrai comptage (toutes ses pubs, tous pays) : le serveur le garde tel quel, même s'il baisse.
+        elif brut: r["exact"] = True
         if l: r["pubs"] = [creative(x) for x in l if x.get("image")][:6]
         if l: r["produit"] = {"titre": titre_pub(l[0]), "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
         out.append(r)
