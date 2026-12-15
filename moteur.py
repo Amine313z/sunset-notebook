@@ -373,6 +373,15 @@ class Demande:
         self.partiel = None   # 13/12/2026 : fonction async appelée avec un 1er résultat (avant l'ouverture des annonceurs)
 
 
+async def borne(coros, delai):
+    """15/12/2026 : une étape ne dure jamais plus de « delai » secondes ; les pages lentes sont arrêtées, ce qui est déjà lu est gardé."""
+    t = [asyncio.ensure_future(c) for c in coros]
+    if not t: return
+    _, reste = await asyncio.wait(t, timeout=delai)
+    for x in reste: x.cancel()
+    if reste: await asyncio.wait(reste, timeout=5)
+
+
 async def pubs(d):
     q, pays = (d.q or "").strip()[:80], d.pays.upper()[:3]
     if not q: raise ValueError("Produit manquant")
@@ -421,7 +430,7 @@ async def pubs(d):
                 envoye["ok"] = False
                 print("partiel :", type(e).__name__, e, flush=True)
         urls = [base + v for v in variantes] + autres
-        await asyncio.gather(*(lire_page(u, brut, defile=6, pret=(lambda: envoyer_partiel(dict(brut)))) for u in urls))
+        await borne([lire_page(u, brut, defile=6, pret=(lambda: envoyer_partiel(dict(brut)))) for u in urls], 16)
         trouvees = [propre(a) for a in brut.values()]
         for a in trouvees: a["surProduit"] = pertinente(a, rac)
         lues = len(trouvees)
@@ -437,7 +446,7 @@ async def pubs(d):
         sem_p = asyncio.Semaphore(25)             # 13/12/2026 : toutes les pages d'annonceurs en même temps (une vague, ~3 fois plus vite)
         async def lire_annonceur(i):
             async with sem_p: await lire_page(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&media_type=all&search_type=page&view_all_page_id={i}", parPage[i], defile=1, maxi=60)
-        await asyncio.gather(*(lire_annonceur(i) for i in ids))
+        await borne([lire_annonceur(i) for i in ids], 15)
         t2 = time.time()
         # Photo du membre : ressemblance avec l'image de chaque pub et de chaque fiche produit.
         ref = await charger_image(d.image) if d.image else None
@@ -476,7 +485,10 @@ async def pubs(d):
                 if f["pertinente"]: return f
                 premiere = premiere or f
             return premiere
-        fiches = await asyncio.gather(*(fiche_de(c) for c in concurrents))
+        async def fiche_bornee(c):
+            try: return await asyncio.wait_for(fiche_de(c), 12)
+            except Exception: return None
+        fiches = await asyncio.gather(*(fiche_bornee(c) for c in concurrents))
         for c, f in zip(concurrents, fiches):
             c["fiche"] = f; c["pays"] = pays_boutique(c.get("site") or "", (f or {}).get("devise")) if pays == "ALL" else pays
             if pays == "ALL" and not c["pays"]: c["langue"] = langue_pubs([(a.get("texte") or "") + " " + (a.get("titre") or "") for a in c["pubs"][:10]])
