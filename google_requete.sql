@@ -1,14 +1,16 @@
 -- Monark, onglet Google Ads (15/12/2026) : petites boutiques qui démarrent fort sur Google, par thème.
+-- 16/12/2026 (Amine) : seulement les annonces diffusées aux États-Unis, au Canada et en Europe.
 -- Première annonce il y a moins de 6 mois, 5 à 200 annonces actives, de nouvelles annonces cette semaine.
 WITH cr AS (
   SELECT advertiser_id, advertiser_disclosed_name AS nom, advertiser_location AS pays, topic, ad_format_type AS fmt,
          creative_page_url AS url,
-         (SELECT MIN(SAFE.PARSE_DATE('%Y-%m-%d', r.first_shown)) FROM UNNEST(region_stats) r) AS debut,
-         (SELECT MAX(SAFE.PARSE_DATE('%Y-%m-%d', r.last_shown)) FROM UNNEST(region_stats) r) AS fin,
-         (SELECT SUM(CAST(r.times_shown_lower_bound AS FLOAT64)) FROM UNNEST(region_stats) r) AS vues,
-         (SELECT ARRAY_AGG(DISTINCT r.region_code IGNORE NULLS) FROM UNNEST(region_stats) r) AS regions
+         (SELECT MIN(SAFE.PARSE_DATE('%Y-%m-%d', r.first_shown)) FROM UNNEST(region_stats) r WHERE r.region_code IN UNNEST(@pays)) AS debut,
+         (SELECT MAX(SAFE.PARSE_DATE('%Y-%m-%d', r.last_shown)) FROM UNNEST(region_stats) r WHERE r.region_code IN UNNEST(@pays)) AS fin,
+         (SELECT SUM(CAST(r.times_shown_lower_bound AS FLOAT64)) FROM UNNEST(region_stats) r WHERE r.region_code IN UNNEST(@pays)) AS vues,
+         (SELECT ARRAY_AGG(DISTINCT r.region_code IGNORE NULLS) FROM UNNEST(region_stats) r WHERE r.region_code IN UNNEST(@pays)) AS regions
   FROM `bigquery-public-data.google_ads_transparency_center.creative_stats`
   WHERE topic IN UNNEST(@themes) AND NOT IFNULL(is_funded_by_google_ad_grants, FALSE)
+    AND EXISTS (SELECT 1 FROM UNNEST(region_stats) r WHERE r.region_code IN UNNEST(@pays))
 ),
 agg AS (
   SELECT advertiser_id, ANY_VALUE(nom) AS nom, ANY_VALUE(pays) AS pays, APPROX_TOP_COUNT(topic, 1)[OFFSET(0)].value AS theme,
