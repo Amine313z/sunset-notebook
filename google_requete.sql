@@ -27,7 +27,7 @@ agg AS (
               ORDER BY DATE_DIFF(fin, debut, DAY) DESC LIMIT 6) AS meilleures
   FROM cr GROUP BY advertiser_id
   HAVING premier >= DATE_SUB(CURRENT_DATE(), INTERVAL 180 DAY) AND actives BETWEEN 5 AND 200 AND total <= 400 AND nouvelles7j >= 1
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY theme ORDER BY actives * (1 + nouvelles7j) * (1 + LN(1 + vues_ue / 1000)) DESC) <= 150
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY theme ORDER BY actives * (1 + nouvelles7j) * (1 + LN(1 + vues_ue / 1000)) DESC) <= 400
 ),
 regs AS (
   SELECT advertiser_id, ARRAY_AGG(reg ORDER BY n DESC LIMIT 6) AS top_regions
