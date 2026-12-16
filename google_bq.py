@@ -8,7 +8,7 @@ import json, os, re, sys, urllib.request
 # Pas des boutiques : agences, jeux et applis, studios (reconnus au nom). Liste à compléter au fil des relevés.
 PAS_BOUTIQUE = re.compile(r"media|agenc|digital|marketing|advert|werbung|consult|entertainment|game|gaming|studio|software|technolog|"
                           r"solutions|solucoes|soluções|interactive|\bapps?\b|making science|trakken|performance|clickbridge|\bads\b|科技|网络|游戏|"
-                          r"publicidad|publicidade|communication|holding|invest|bank|insurance|versicherung|university|school|academy", re.I)
+                          r"publicidad|publicidade|havas|publicis|dentsu|omnicom|groupm|negocios|data\.rocks|communication|holding|invest|bank|insurance|versicherung|university|school|academy", re.I)
 
 THEMES = {  # thème Google -> niche Monark (mêmes clés que l'onglet)
     "Home & Garden": "maison", "Apparel": "mode-accessoires", "Apparel & Accessories": "mode-accessoires",
