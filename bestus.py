@@ -71,9 +71,33 @@ PLUS_MOTS2 = {
 }
 for _n, _l in PLUS_MOTS2.items(): PLUS_MOTS[_n] = PLUS_MOTS.get(_n, []) + [m for m in _l if m not in PLUS_MOTS.get(_n, [])]
 _passe = int(time.time() // 10800)   # 14/12 soir : 3 h (8 passages par jour)
+TOUS_MOTS = {}
 for _n, _l in PLUS_MOTS.items():
     _tous = NICHES[_n] + [m for m in _l if m not in NICHES[_n]]
+    TOUS_MOTS[_n] = _tous
     NICHES[_n] = [_tous[(_passe * 4 + i) % len(_tous)] for i in range(4)]
+CONNUES = set()   # 16/12/2026 (levier 2) : boutiques déjà connues de Monark
+
+
+def choisir_mots():
+    """16/12/2026 (levier 2) : 3 mots qui ont le plus rapporté de nouvelles boutiques + 1 mot à tour de rôle (pour en essayer d'autres)."""
+    stats = MEMOIRE.get("_mots", {}).get("m", {})
+    def rend(m):
+        x = stats.get(m) or {}
+        return (x.get("nouvelles", 0) + 1) / (x.get("essais", 0) + 2)
+    for n, tous in TOUS_MOTS.items():
+        if n not in NICHES: continue
+        tete = [m for m in NICHES[n] if m not in tous]          # recherches de membres ajoutées en tête
+        meilleurs = sorted(tous, key=lambda m: -rend(m))[:3]
+        autres = [m for m in tous if m not in meilleurs]
+        essai = autres[_passe % len(autres)] if autres else None
+        NICHES[n] = tete + meilleurs + ([essai] if essai else [])
+
+
+def noter_mot(mot, nouvelles):
+    d = MEMOIRE.setdefault("_mots", {"t": time.time(), "m": {}}); d["t"] = time.time()
+    x = d["m"].setdefault(mot, {"essais": 0, "nouvelles": 0})
+    x["essais"] += 1; x["nouvelles"] += nouvelles
 # Mêmes niches lues en France (boutiques de Concurrents).
 NICHES_FR = {
     "maison": ["rangement maison", "lampe led", "nettoyage maison"], "cuisine": ["ustensile cuisine", "gadget cuisine"],
@@ -195,14 +219,22 @@ def nom_slug(slug):
 async def lire_niche(niche, mots, pays="US"):
     """Pubs US actives sur les mots de la niche (images et vidéos), gardées si elles tournent depuis JOURS_MIN jours."""
     brut = {}
-    urls = []
-    for m in mots:
-        base = f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(m)}&search_type=keyword_unordered"
-        urls += [base + "&media_type=all", base + "&media_type=video"]
     sem = asyncio.Semaphore(2)
-    async def une(u):
-        async with sem: await lire(u, brut)
-    await asyncio.gather(*(une(u) for u in urls))
+    # 16/12/2026 (levier 2) : un mot dont la 1re page ne montre aucune boutique nouvelle ne coûte pas de 2e page (vidéos).
+    def hotes(d): return {moteur.site_de(moteur.propre(a)) for a in d.values()} - {None}
+    async def un_mot(m):
+        base = f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={pays}&q={quote(m)}&search_type=keyword_unordered"
+        a = {}
+        async with sem: await lire(base + "&media_type=all", a)
+        neuves = {h for h in hotes(a) if h.removeprefix("www.") not in CONNUES}
+        if neuves and not ETAT["bloque"]:
+            v = {}
+            async with sem: await lire(base + "&media_type=video", v)
+            neuves |= {h for h in hotes(v) if h.removeprefix("www.") not in CONNUES}
+            a.update(v)
+        if a: noter_mot(m, len(neuves))
+        brut.update(a)
+    await asyncio.gather(*(un_mot(m) for m in mots))
     pubs = [moteur.propre(a) for a in brut.values()]
     groupes = {}
     for a in pubs:
@@ -549,6 +581,13 @@ async def main():
         if n not in prioritaires: prioritaires.append(n)
         print("recherche membre :", mot, "->", n, flush=True)
     niches.sort(key=lambda n: (0 if n in prioritaires else 1, ordre.get(n, 0)))
+    if URL and CLE:
+        try:
+            async with httpx.AsyncClient(timeout=60) as c:
+                CONNUES.update((await c.get(URL + "/api/admin/bestus/connues", headers=H)).json().get("hotes") or [])
+        except Exception as e: print("connues :", e, flush=True)
+    choisir_mots()
+    print(f"{len(CONNUES)} boutiques déjà connues ; mots : " + " | ".join(f"{n}: {', '.join(NICHES[n])}" for n in niches if n in NICHES), flush=True)
     print("ordre :", ", ".join(niches), flush=True)
     for n in niches:
         if ETAT["bloque"]: print(n.ljust(10), "pas lue (Meta bloque) : passera en premier la prochaine fois", flush=True); continue
