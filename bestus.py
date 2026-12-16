@@ -275,6 +275,14 @@ async def lire_niche(niche, mots, pays="US"):
 
 
 def traduire(noms):
+    """16/12/2026 : une panne des modèles de traduction ne fait plus planter tout le passage (noms gardés en anglais)."""
+    try: return _traduire(noms)
+    except Exception as e:
+        print("traduction impossible :", str(e)[:150], flush=True)
+        return {n: {} for n in noms}
+
+
+def _traduire(noms):
     """Nom du produit en français, allemand, espagnol et italien : modèles de traduction gratuits Opus-MT (Helsinki-NLP, licence CC BY 4.0),
     calculés sur la machine du robot (aucun service payant, aucun quota)."""
     from transformers import MarianMTModel, MarianTokenizer
