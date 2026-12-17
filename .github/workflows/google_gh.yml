@@ -1,0 +1,40 @@
+name: google_gh
+# 17/12/2026 (Amine : robots Google GitHub) : 3 robots Google Ads en parallèle (une machine GitHub chacun), lents comme celui du PC.
+# Chaque robot : un passage de 25 min toutes les 30 min. Au premier blocage de Google, pause de 2 h enregistrée chez Monark
+# pour ce robot ; les passages pendant la pause sortent tout de suite (succès), puis reprise automatique.
+# Le robot BigQuery (google_bq.yml) et le robot du PC ne sont pas touchés.
+on:
+  schedule: [{ cron: '7,37 * * * *' }]
+  workflow_dispatch:
+    inputs:
+      robot: { description: 'Un seul robot pour un essai (gh1, gh2, gh3) ou vide pour les 3', required: false, default: '' }
+      duree: { description: 'Durée du passage en secondes', required: false, default: '1500' }
+jobs:
+  g:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: { robot: [gh1, gh2, gh3] }
+    # Jamais deux passages du même robot en même temps.
+    concurrency: { group: 'google_gh_${{ matrix.robot }}', cancel-in-progress: false }
+    steps:
+      - name: Ce robot tourne-t-il ?
+        id: choix
+        run: |
+          if [ -z "$CHOIX" ] || [ "$CHOIX" = "$ROBOT" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "go=0" >> "$GITHUB_OUTPUT"; fi
+        env: { CHOIX: '${{ github.event.inputs.robot }}', ROBOT: '${{ matrix.robot }}' }
+      - uses: actions/checkout@v4
+        if: steps.choix.outputs.go == '1'
+      - uses: actions/setup-python@v5
+        if: steps.choix.outputs.go == '1'
+        with: { python-version: '3.12' }
+      - run: pip install -q httpx==0.28.1
+        if: steps.choix.outputs.go == '1'
+      - run: python google_gh.py
+        if: steps.choix.outputs.go == '1'
+        env:
+          ROBOT: ${{ matrix.robot }}
+          DUREE: ${{ github.event.inputs.duree || '1500' }}
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
