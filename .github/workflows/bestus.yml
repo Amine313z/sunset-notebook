@@ -5,11 +5,19 @@ on:
   workflow_dispatch:
     inputs:
       annuaire: { description: "boutiques de l'annuaire à vérifier", default: '200' }
-concurrency: { group: bestus, cancel-in-progress: false }
+# 17/12/2026 (Amine : robots Meta GitHub) : 3 robots en parallèle (une machine GitHub chacun), chacun sur un tiers des niches (aucune
+# niche lue deux fois), même rythme qu'avant par robot. Au premier blocage Meta : arrêt, pause de 2 h notée chez Monark pour ce robot,
+# les passages suivants s'arrêtent tout de suite jusqu'à la fin de la pause, puis il reprend seul. Seul le robot 1 vérifie l'annuaire.
+# Groupe propre à chaque robot (avant : groupe « bestus » partagé avec annuaire.yml, qui a maintenant le sien).
 jobs:
   b:
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ part: 0, robot: bestus-1 }, { part: 1, robot: bestus-2 }, { part: 2, robot: bestus-3 }]
+    concurrency: { group: 'bestus-${{ matrix.part }}', cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,17 +31,21 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: verif_cache.json
-          key: verif-${{ github.run_id }}
-          restore-keys: verif-
+          key: verif-${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: |
+            verif-${{ matrix.part }}-
+            verif-
       - run: python bestus.py
         env:
           ENVOYER: '1'
-          ANNUAIRE_N: ${{ inputs.annuaire || '100' }}
+          TRANCHE: ${{ matrix.part }}/3
+          ROBOT_ID: ${{ matrix.robot }}
+          ANNUAIRE_N: ${{ matrix.part == 0 && (inputs.annuaire || '100') || '0' }}
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
       # 14/12/2026 : vraie photo et nom français des nouveaux produits, juste après le passage (fiches boutiques, pas de Meta).
       - run: python photos.py
-        if: always()
+        if: always() && matrix.part == 0
         env:
           SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
           SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
@@ -41,7 +53,7 @@ jobs:
         if: always() && hashFiles('verif_cache.json') != ''
         with:
           path: verif_cache.json
-          key: verif-${{ github.run_id }}
+          key: verif-${{ matrix.part }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: bestus, path: bestus.json }
+        with: { name: 'bestus-${{ matrix.part }}', path: bestus.json, if-no-files-found: ignore }

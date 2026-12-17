@@ -148,15 +148,33 @@ def sauver_memoire():
     except Exception as e: print("mémoire non sauvée :", e, flush=True)
 
 
+async def bloquer(raison):
+    """17/12/2026 (Amine : robots Meta GitHub) : arrêt immédiat des lectures Meta de ce passage, pause de 2 h notée chez Monark."""
+    if ETAT["bloque"]: return
+    ETAT["bloque"] = True
+    print(f"Meta : blocage ({raison}) après {ETAT['pages']} pages : arrêt des lectures, pause de 2 h pour {ROBOT_ID}", flush=True)
+    if URL and CLE:
+        try:
+            async with httpx.AsyncClient(timeout=60) as c:
+                r = await c.post(URL + "/api/admin/bestus/meta-pause", json={"robot": ROBOT_ID, "raison": raison[:100]}, headers=H)
+                print("pause notée chez Monark :", r.status_code, flush=True)
+        except Exception as e: print("pause non notée :", type(e).__name__, flush=True)
+
+
 async def lire(url, brut):
     """Lecture d'une page de la bibliothèque avec pauses ; si Meta renvoie des pages vides à la suite, pause 10 min puis arrêt propre."""
     if ETAT["bloque"]: return
     avant = len(brut)
     await moteur.lire_page(url, brut)
     ETAT["pages"] += 1
+    # 17/12/2026 (Amine : robots Meta GitHub) : réponse 429 ou page de connexion / de contrôle vue par moteur.py = blocage certain.
+    if ROBOT_ID and moteur.ETAT.get("signe"):
+        await bloquer(moteur.ETAT["signe"]); return
     await asyncio.sleep(random.uniform(1.5, 3.5))
     if len(brut) > avant: ETAT["vides"] = 0; return
     ETAT["vides"] += 1
+    if ETAT["vides"] >= 12 and ROBOT_ID:
+        await bloquer(f"{ETAT['vides']} pages vides de suite"); return
     if ETAT["vides"] >= 12:
         if not ETAT["pause"]:
             print(f"Meta : {ETAT['vides']} pages vides de suite après {ETAT['pages']} pages, pause 10 min", flush=True)
@@ -182,6 +200,17 @@ VIDES = set("products product new best sale official shop buy now the and for wi
 
 URL, CLE = os.environ.get("SERVEUR_URL", "").rstrip("/"), os.environ.get("SERVEUR_CLE", "")
 H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
+# 17/12/2026 (Amine : robots Meta GitHub) : plusieurs robots best-sellers en parallèle (bestus.yml, une machine GitHub chacun).
+# TRANCHE = « k/N » : ce robot lit seulement les niches k, k+N, k+2N… (ordre alphabétique) : aucune niche lue par deux robots.
+# ROBOT_ID (bestus-1, bestus-2…) : au premier blocage Meta, arrêt des lectures et pause de 2 h notée chez Monark pour ce robot ;
+# les passages suivants s'arrêtent tout de suite jusqu'à la fin de la pause, puis il reprend seul. Sans ROBOT_ID : comportement d'avant.
+ROBOT_ID = os.environ.get("ROBOT_ID", "")
+try:
+    _k, _n = (int(x) for x in os.environ.get("TRANCHE", "0/1").split("/"))
+except ValueError:
+    _k, _n = 0, 1
+TRANCHE = {n for i, n in enumerate(sorted(NICHES)) if i % max(_n, 1) == _k}
+ANN_ROBOT = "&robot=" + ROBOT_ID if ROBOT_ID else ""
 
 
 def slug_de(lien):
@@ -380,7 +409,7 @@ async def remplacer(verifiees, boutiques):
     robot = {v: k for k, v in ANNUAIRE.items() if k != "sommeil"}
     plus = []
     for niche_a, manque in manques.items():
-        if manque <= 0 or niche_a not in PLUS or ETAT["bloque"]: continue
+        if manque <= 0 or niche_a not in PLUS or ETAT["bloque"] or robot.get(niche_a) not in TRANCHE: continue
         manque = min(manque, 15)  # au plus 15 remplaçantes par niche et par nuit (le reste les nuits suivantes)
         trouve = 0
         for us, fr in PLUS[niche_a]:
@@ -547,11 +576,22 @@ async def finaliser(n, prods, cache):
 
 
 async def main():
-    niches = [n for n in (sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else NICHES) if n in NICHES]
+    niches = [n for n in (sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else NICHES) if n in NICHES and n in TRANCHE]
+    # 17/12/2026 (Amine : robots Meta GitHub) : robot en pause après un blocage : rien à lire avant la fin de la pause (sortie propre).
+    if ROBOT_ID and URL and CLE:
+        try:
+            async with httpx.AsyncClient(timeout=30) as c:
+                p = (await c.get(URL + "/api/admin/bestus/meta-pause?robot=" + ROBOT_ID, headers=H)).json()
+            if p.get("pause"):
+                print(f"{ROBOT_ID} en pause jusqu'à {time.strftime('%d/%m %H:%M UTC', time.gmtime(p['pause'] / 1000))} ({p.get('raison')}) : rien à faire", flush=True)
+                json.dump({"cree": int(time.time() * 1000), "pause": p["pause"]}, open("bestus.json", "w", encoding="utf-8"))
+                return
+        except Exception as e: print("état de pause non lu :", type(e).__name__, flush=True)
+    print(f"tranche {_k}/{_n} : {', '.join(sorted(TRANCHE))}", flush=True)
     await moteur.demarrer()
     if os.environ.get("SEULEMENT_ANNUAIRE"):  # vérification de l'annuaire seule (toutes les 4 h, rythme lent)
         async with httpx.AsyncClient(timeout=60) as c:
-            liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=" + os.environ.get("ANNUAIRE_N", "120"), headers=H)).json().get("boutiques") or []
+            liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=" + os.environ.get("ANNUAIRE_N", "120") + ANN_ROBOT, headers=H)).json().get("boutiques") or []
         v = await annuaire(liste)
         print(f"annuaire : {len(v)} vérifiées, {sum(1 for b in v if b['nbPubs'] > 0)} avec pubs, {sum(1 for b in v if b['nbPubs'] == 0)} sans pub, "
               f"{sum(1 for b in v if b['nbPubs'] < 0)} pas lisibles", flush=True)
@@ -572,7 +612,7 @@ async def main():
     niches.sort(key=lambda n: ordre.get(n, 0))
     # 14/12/2026 (plan zéro attente) : les recherches des membres que la base connaît mal sont lues en premier,
     # dans leur niche (mot anglais en tête des mots de la niche, niche lue d'abord).
-    demandes, prioritaires = [], []
+    demandes, prioritaires, prises = [], [], []
     if URL and CLE and os.environ.get("ENVOYER"):
         try:
             async with httpx.AsyncClient(timeout=30) as c:
@@ -584,7 +624,11 @@ async def main():
         n = d.get("niche"); n = n if n in NICHES else inverse.get(n)
         if not n:   # niche devinée sur les mots
             n = next((k for k, l in NICHES.items() if any(w in mot for x in l for w in x.split() if len(w) > 3)), None)
-        if not mot or not n or n not in niches: continue
+        if not mot or not n:
+            if _k == 0: prises.append(d)
+            continue
+        if n not in niches: continue
+        prises.append(d)
         NICHES[n] = [mot] + [m for m in NICHES[n] if m != mot][:3]
         if n not in prioritaires: prioritaires.append(n)
         print("recherche membre :", mot, "->", n, flush=True)
@@ -621,17 +665,17 @@ async def main():
         tout += prods; boutiques += bts
         print(f"{n:10} pubs lues {lues:5}  produits {len(prods):3}  boutiques {len(bts):3} {parpays} {st}", flush=True)
     sauver_memoire()
-    if demandes and URL and CLE:
+    if prises and URL and CLE:
         try:
             async with httpx.AsyncClient(timeout=30) as c:
-                await c.post(URL + "/api/admin/recherche/traitees", json={"termes": [d["terme"] for d in demandes]}, headers=H)
+                await c.post(URL + "/api/admin/recherche/traitees", json={"termes": [d["terme"] for d in prises]}, headers=H)
         except Exception: pass
     # Ancien annuaire : 200 boutiques par nuit, les moins récemment vérifiées d'abord (liste donnée par le serveur).
     liste = []
-    if URL and CLE and os.environ.get("ENVOYER"):
+    if URL and CLE and os.environ.get("ENVOYER") and not (ROBOT_ID and ETAT["bloque"]):   # 17/12/2026 : rien à vérifier après un blocage
         try:
             async with httpx.AsyncClient(timeout=30) as c:
-                liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=" + os.environ.get("ANNUAIRE_N", "200"), headers=H)).json().get("boutiques") or []
+                liste = (await c.get(URL + "/api/admin/bestus/annuaire?n=" + os.environ.get("ANNUAIRE_N", "200") + ANN_ROBOT, headers=H)).json().get("boutiques") or []
         except Exception: liste = []
     elif os.environ.get("ANNUAIRE_ESSAI") and os.path.exists(os.environ["ANNUAIRE_ESSAI"]):
         liste = json.load(open(os.environ["ANNUAIRE_ESSAI"], encoding="utf-8"))

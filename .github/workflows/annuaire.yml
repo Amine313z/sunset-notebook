@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       n: { description: 'boutiques à vérifier', default: '120' }
-concurrency: { group: bestus, cancel-in-progress: false }
+concurrency: { group: annuaire, cancel-in-progress: false }   # 17/12/2026 : groupe propre (bestus.yml tourne en 3 robots parallèles)
 jobs:
   a:
     runs-on: ubuntu-latest

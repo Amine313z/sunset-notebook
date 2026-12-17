@@ -88,7 +88,10 @@ async def lire_page(url, pubs, defile=0, maxi=200, pret=None):
         page = await ctx.new_page()
         page.on("response", lambda r: asyncio.ensure_future(capter(r)))
         await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
-        await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        rep = await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        # 17/12/2026 (Amine : robots Meta GitHub) : signe de blocage (réponse 429, page de connexion ou de contrôle) gardé pour bestus.py.
+        if (rep is not None and rep.status == 429) or re.search(r"/login|/checkpoint|login\.php", page.url):
+            ETAT["signe"] = "réponse 429" if rep is not None and rep.status == 429 else "page de connexion ou de contrôle"
         html = ""
         for _ in range(16):                       # 13/12/2026 : contrôle toutes les 0,5 s au lieu de 1,5 s
             await page.wait_for_timeout(500)
