@@ -15,6 +15,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12', cache: pip }
+      # 17/12/2026 : le dépôt Microsoft des machines GitHub refuse parfois la connexion (403) et faisait échouer apt-get ; il ne sert pas aux robots.
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/*microsoft* || true
+      # 17/12/2026 : modèle d'images gardé en cache (le site qui le fournit est parfois en panne).
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: clip-b32 }
       - run: pip install -q -r requirements.txt && pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu && python -m playwright install --with-deps chromium > /dev/null
       - run: python ${{ inputs.script || 'tri_produits.py' }}
         env:
