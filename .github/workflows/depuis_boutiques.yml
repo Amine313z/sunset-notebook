@@ -1,7 +1,7 @@
 name: depuis-boutiques
 # 15/12/2026 (Amine) : produits gagnants tirés des boutiques concurrentes déjà en base (pas de lecture Meta). 2 fois par jour.
 on:
-  schedule: [{ cron: '50 4,16 * * *' }]
+  schedule: [{ cron: '50 */4 * * *' }]   # 17/12 (Amine : « augmente ») : toutes les 4 h (avant 2 fois par jour)
   workflow_dispatch:
 concurrency: { group: depuis-boutiques, cancel-in-progress: false }
 jobs:

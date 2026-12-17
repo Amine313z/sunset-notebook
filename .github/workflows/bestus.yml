@@ -1,7 +1,7 @@
 name: bestus
 # Chaque nuit : best-sellers US, boutiques de Concurrents tirées des pubs Meta, vérification de l'annuaire et remplacement des boutiques sans pub.
 on:
-  schedule: [{ cron: '0 */3 * * *' }]   # 14/12 soir (Amine : « remplis Monark ») : 8 passages par jour, mots tournés
+  schedule: [{ cron: '0 */2 * * *' }]  # 17/12 (Amine : « augmente ») : toutes les 2 h ;   # 14/12 soir (Amine : « remplis Monark ») : 8 passages par jour, mots tournés
   workflow_dispatch:
     inputs:
       annuaire: { description: "boutiques de l'annuaire à vérifier", default: '200' }
