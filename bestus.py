@@ -161,7 +161,60 @@ async def bloquer(raison):
         except Exception as e: print("pause non notée :", type(e).__name__, flush=True)
 
 
+# 18/12/2026 (Amine : « Oui, corrige-les ») : les robots best-sellers lisaient ~20 pages par minute et Meta les arrêtait après 60 à 170 pages.
+# Maintenant : une page à la fois, 14 à 20 s de pause (~3 par minute), 95 min au plus par passage (la suite au passage suivant).
+PAUSE_ROBOT, DUREE_ROBOT, SANS_REPONSE_MAX, ZEROS_MAX = (14, 20), 95 * 60, 6, 12
+VERROU, DEBUT, COMPTE = asyncio.Lock(), time.time(), {"pubs": 0, "zero": 0, "sansReponse": 0}
+# Meta écrit le nombre de résultats dans la page : « 0 résultat » est une vraie réponse, une page sans ce nombre n'en est pas une.
+ZERO = re.compile(r'"search_results_connection":\{"count":0[,}]')
+PAGES_ZERO = set()
+TEMOIN = "https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q=dog%20bed&search_type=keyword_unordered&media_type=all"
+_extraire = moteur.extraire
+
+
+def _extraire_note(texte, vers):
+    if ZERO.search(texte): PAGES_ZERO.add(id(vers))
+    return _extraire(texte, vers)
+
+
+moteur.extraire = _extraire_note
+
+
 async def lire(url, brut):
+    """Lecture d'une page de la bibliothèque. Rend True si Meta a vraiment répondu (des pubs, ou « 0 résultat »)."""
+    if not ROBOT_ID: return await lire_avant(url, brut)
+    async with VERROU:
+        if ETAT["bloque"]: return False
+        if time.time() - DEBUT > DUREE_ROBOT:
+            print(f"temps du passage écoulé après {ETAT['pages']} pages : la suite au prochain passage", flush=True)
+            ETAT["bloque"] = True; return False   # pas un blocage : aucune pause notée
+        page = {}
+        PAGES_ZERO.discard(id(page))
+        await moteur.lire_page(url, page)
+        ETAT["pages"] += 1
+        if moteur.ETAT.get("signe"): await bloquer(moteur.ETAT["signe"]); return False
+        zero = not page and id(page) in PAGES_ZERO
+        PAGES_ZERO.discard(id(page))
+        brut.update(page)
+        COMPTE["pubs" if page else "zero" if zero else "sansReponse"] += 1
+        await asyncio.sleep(random.uniform(*PAUSE_ROBOT))
+        if page: ETAT["vides"] = ETAT["zeros"] = 0; return True
+        if zero:
+            ETAT["vides"], ETAT["zeros"] = 0, ETAT.get("zeros", 0) + 1
+            if ETAT["zeros"] < ZEROS_MAX: return True
+            # Beaucoup de « 0 résultat » de suite : un mot toujours présent dans les pubs dit si Meta répond encore.
+            temoin = {}
+            await moteur.lire_page(TEMOIN, temoin)
+            ETAT["pages"] += 1
+            await asyncio.sleep(random.uniform(*PAUSE_ROBOT))
+            if temoin: ETAT["zeros"] = 0; return True
+            await bloquer("0 résultat partout, même au mot témoin"); return False
+        ETAT["vides"] += 1
+        if ETAT["vides"] >= SANS_REPONSE_MAX: await bloquer(f"{ETAT['vides']} pages sans réponse de suite")
+        return False
+
+
+async def lire_avant(url, brut):
     """Lecture d'une page de la bibliothèque avec pauses ; si Meta renvoie des pages vides à la suite, pause 10 min puis arrêt propre."""
     if ETAT["bloque"]: return
     avant = len(brut)
@@ -336,7 +389,7 @@ async def en_europe(p, trad, vref):
         q = (trad.get(code.lower()) or p["nom"]).strip()
         brut = {}
         async with sem:
-            await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={code}&q={quote(q)}&media_type=all&search_type=keyword_unordered", brut)
+            repondu = await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={code}&q={quote(q)}&media_type=all&search_type=keyword_unordered", brut) is True
         racs = [r for r in (moteur.racines(q), moteur.racines(p["nom"])) if r]
         l = [moteur.propre(a) for a in brut.values()]
         l = [a for a in l if moteur.pertinente(a, racs) and a.get("image")][:12]
@@ -349,7 +402,7 @@ async def en_europe(p, trad, vref):
                 meme = int((sims >= 0.86).sum())
                 # 14/12/2026 : boutiques européennes distinctes qui vendent le même produit (Fenêtre Europe).
                 sites = {(moteur.site_de(a) or "").removeprefix("www.") for (a, _), s_ in zip(paires, sims) if s_ >= 0.86} - {""}
-        res[code] = {"lues": len(brut), "surLeNom": len(l), "memeProduit": meme, "boutiques": sorted(sites)}
+        res[code] = {"repondu": repondu or bool(brut), "lues": len(brut), "surLeNom": len(l), "memeProduit": meme, "boutiques": sorted(sites)}
     await asyncio.gather(*(pays(c) for c in EUROPE))
     return res
 
@@ -361,15 +414,15 @@ async def annuaire(liste):
         brut = {}
         hote = urlparse(b["origine"]).hostname.removeprefix("www.")
         async with sem:
-            await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered", brut)
+            repondu = await lire(f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered", brut)
         l = [a for a in (moteur.propre(x) for x in brut.values()) if (moteur.site_de(a) or "").removeprefix("www.") == hote]
         l.sort(key=lambda a: -(a["jours"] or 0))
         r = {"origine": b["origine"], "niche": b["niche"], "pays": b.get("pays") or "", "page": l[0]["page"] if l else None,
              "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": len(brut)}
         # Recherche vide ou Meta bloqué : on ne sait pas (-1), la boutique n'est PAS notée « sans pub ».
-        if not brut or ETAT["bloque"]: r["nbPubs"] = -1 if not l else r["nbPubs"]
+        if not (brut or repondu) or ETAT["bloque"]: r["nbPubs"] = -1 if not l else r["nbPubs"]
         # 16/12/2026 : vrai comptage (toutes ses pubs, tous pays) : le serveur le garde tel quel, même s'il baisse.
-        elif brut: r["exact"] = True
+        else: r["exact"] = True
         if l: r["pubs"] = [creative(x) for x in l if x.get("image")][:6]
         if l: r["produit"] = {"titre": titre_pub(l[0]), "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
         out.append(r)
@@ -385,10 +438,13 @@ async def marquer_rares(boutiques):
     choix = [b for l in us.values() for b in sorted(l, key=lambda x: -x["jours"])[:RARES_PAR_NICHE]]
     trads = traduire(sorted({b["nom"] for b in choix}))
     for b in choix:
+        if ETAT["bloque"]: break
         img = await moteur.charger_image(b["produit"]["image"])
         vref = moteur.empreintes([img])[0] if img is not None else None
         eu = await en_europe({"nom": b["nom"]}, trads.get(b["nom"]) or {}, vref)
-        b["produit"]["absentEurope"] = all(v["memeProduit"] == 0 for v in eu.values())
+        # 18/12/2026 : « aucune pub en Europe » seulement si Meta a répondu dans les 4 pays (avant : noté aussi quand rien n'avait pu être lu).
+        if any(v["memeProduit"] for v in eu.values()): b["produit"]["absentEurope"] = False
+        elif all(v["repondu"] for v in eu.values()): b["produit"]["absentEurope"] = True
     print(f"rares : {sum(1 for b in choix if b['produit'].get('absentEurope'))} sur {len(choix)} sans pub en Europe", flush=True)
 
 
@@ -696,6 +752,7 @@ async def main():
             p["europe"] = await en_europe(p, trads.get(p["nom"]) or {}, vref)
             p["absentEurope"] = all(v["memeProduit"] == 0 for v in p["europe"].values())
     json.dump({"cree": int(time.time() * 1000), "niches": resume, "produits": tout, "boutiques": boutiques, "annuaire": verifiees, "temps": round(time.time() - t0)}, open("bestus.json", "w", encoding="utf-8"), ensure_ascii=False)
+    if ROBOT_ID: print(f"pages Meta : {ETAT['pages']} ({COMPTE['pubs']} avec pubs, {COMPTE['zero']} à 0 résultat, {COMPTE['sansReponse']} sans réponse)", flush=True)
     print(f"fini : {len(tout)} produits, {sum(1 for p in tout if p.get('absentEurope'))} sans pub en Europe, {round(time.time() - t0)} s", flush=True)
     if URL and CLE and os.environ.get("ENVOYER"):
         async with httpx.AsyncClient(timeout=60) as c:
