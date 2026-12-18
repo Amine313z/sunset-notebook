@@ -29,6 +29,10 @@ VIDES = set("products product new best sale official shop buy now the and for wi
 def log(*a): print(time.strftime("%H:%M:%S"), ROBOT, *a, flush=True)
 
 
+# 18/12/2026 : Meta écrit lui-même le nombre de résultats dans la page. « 0 résultat » = vraie réponse (boutique sans pub), pas un blocage.
+ZERO = re.compile(r'"search_results_connection":\{"count":0[,}]')
+
+
 class Blocage(Exception):
     pass
 
@@ -102,9 +106,9 @@ async def lire(nav, url):
             if CONNEXION.search(page.url): raise Blocage("page de connexion ou de contrôle")
             try: html = await page.content()
             except Exception: continue   # la page change encore (redirection Meta) : on attend
-            if '"collated_results"' in html: break
+            if '"collated_results"' in html or ZERO.search(html): break
         if CONNEXION.search(page.url): raise Blocage("page de connexion ou de contrôle")
-        ok = '"collated_results"' in html
+        ok = '"collated_results"' in html or bool(ZERO.search(html))
         extraire(html, pubs)
     except Blocage:
         raise
