@@ -18,9 +18,10 @@ URL, CLE = os.environ.get("SERVEUR_URL", "").rstrip("/"), os.environ.get("SERVEU
 ROBOT = os.environ.get("ROBOT", "meta-gh-1")
 H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-PAUSE = (35, 50)                                      # secondes entre deux boutiques (comme le PC)
-DUREE = int(os.environ.get("DUREE", str(25 * 60)))    # lecture 25 min au plus par passage (passage toutes les 30 min)
-MAXI = int(os.environ.get("MAXI", "40"))
+# 18/12/2026 (Amine : « boost le process ») : passages de 50 min (comme le PC) au lieu de 25 ; essai d'un rythme un peu plus rapide sur un seul robot (meta-gh-2).
+PAUSE = (25, 35) if os.environ.get("ROBOT") == "meta-gh-2" else (35, 50)                                      # secondes entre deux boutiques (comme le PC)
+DUREE = int(os.environ.get("DUREE", str(50 * 60)))    # lecture 50 min au plus par passage
+MAXI = int(os.environ.get("MAXI", "100"))
 HORS = re.compile(r"(^|\.)(leboncoin|amazon|ebay|etsy|aliexpress|temu|cdiscount|fnac|darty|vinted|wish|shein|walmart|target|bestbuy)\.|play\.google|apps\.apple|facebook\.com|instagram\.com|fb\.me|wa\.me|youtube|tiktok\.com")
 CONNEXION = re.compile(r"/login|/checkpoint|/two_step|/recover|login\.php", re.I)
 VIDES = set("products product new best sale official shop buy now the and for with of to in on by pro max plus".split())
