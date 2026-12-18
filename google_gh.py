@@ -12,6 +12,7 @@ Variables : SERVEUR_URL, SERVEUR_CLE (secrets GitHub), ROBOT (gh1, gh2, gh3), DU
 Aucune clé dans ce fichier (dépôt public).
 """
 import html, json, os, random, re, sys, time
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -44,8 +45,9 @@ def balise(c, domaine):
     return (ids[0] if ids else ""), ("shopify" if shopify else "autre")
 
 
-def annonces(c, domaine):
-    req = {"2": 40, "3": {"12": {"1": domaine, "2": True}}, "7": {"1": 1}}
+def annonces(c, domaine, annonceur=None):
+    req = {"2": 40, "3": {"12": {"1": "" if annonceur else domaine, "2": True}}, "7": {"1": 1}}
+    if annonceur: req["3"]["13"] = {"1": [annonceur]}
     r = c.post(RPC, headers={"user-agent": UA, "content-type": "application/x-www-form-urlencoded", "origin": "https://adstransparency.google.com",
                              "referer": "https://adstransparency.google.com/"}, data={"f.req": json.dumps(req)}, timeout=30, follow_redirects=False)
     if r.status_code != 200 or not r.text.lstrip().startswith("{"):
@@ -62,6 +64,45 @@ def apercu_shopping(c, url):
     s = html.unescape(r.text.replace("\\x3d", "=").replace("\\x22", '"').replace("\\x26", "&").replace("\\/", "/"))
     m = re.search(r'data-p="%\.@\.\["(https://encrypted-tbn\d\.gstatic\.com/shopping\?q[^"]+)","([^"]{3,200})","([^"]{1,120})"\]\]', s)
     return {"img": m.group(1).replace("\\u003d", "="), "titre": m.group(2)} if m else None
+
+
+# 18/12/2026 : site d'un annonceur dont on ne connaît que le nom, lu dans l'aperçu public de ses annonces (2 aperçus au plus :
+# Google bloque surtout quand on ouvre trop d'aperçus). Les annonces Shopping ne donnent pas l'adresse du site.
+PAS_SITE = re.compile(r"(^|\.)(google\w*|gstatic|doubleclick|googleadservices|googlesyndication|youtube|youtu|ytimg|ampproject|w3|schema|example|github|facebook|instagram|tiktok|"
+                      r"apple|whatsapp|wa|t|bit|linktr|amazon|ebay|etsy|temu|aliexpress|shopify|myshopify|cloudflare|jsdelivr|booking)\.[a-z.]{2,6}$", re.I)
+
+
+def decoder(s):
+    for _ in range(2):
+        s = re.sub(r"\\x([0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1] or m[2], 16)), s)
+    return html.unescape(s.replace("\\/", "/"))
+
+
+def hote(u):
+    u = unquote(unquote(u)).strip()
+    h = (urlparse(u if "://" in u else "https://" + u).hostname or "").lower().removeprefix("www.")
+    return h if re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}", h) and not PAS_SITE.search(h) else ""
+
+
+def sites_de(c, cr):
+    """Renvoie (sites du plus vu au moins vu, noms de magasins Shopping, vrai si un produit vient de Shopify)."""
+    vus, marchands, shopify = {}, [], False
+    ap = [((a.get("3") or {}).get("1") or {}).get("4") or "" for a in cr]
+    images = list(dict.fromkeys(u for u in ap if u and "itemIds=" not in u))[:2]
+    for u in images:
+        time.sleep(random.uniform(10, 18))
+        try: r = c.get(u, headers={"user-agent": UA}, timeout=30)
+        except Exception: continue
+        if r.status_code == 429 or "/sorry/" in r.headers.get("location", ""): raise Bloque(f"aperçu {r.status_code}")
+        if r.status_code != 200: continue
+        t = decoder(r.text)
+        trouves = {hote(m) for m in re.findall(r"""(?:adurl=|destination_url["']?\s*[:=]\s*["'])([^&'"\s<>\\]{4,400})""", t)} - {""}
+        for h in trouves: vus[h] = vus.get(h, 0) + 1
+        shopify = shopify or bool(re.search(r"shopify_[A-Z]{2}_\d+", t))
+        for m in re.findall(r'\["([^"\]]{2,60})","?\d{6,12}"?,"', t):
+            if m not in marchands: marchands.append(m)
+        if vus and max(vus.values()) >= 2: break
+    return sorted(vus, key=lambda h: -vus[h]), marchands[:5], shopify
 
 
 VIDES = set("""the and for with your you our from this that are all new now get shop buy free best off sale more des les une pour avec vos votre nos sur dans aux par est plus und der die das mit für ihr los las con por para del una livraison gratuite offerte shipping order today euros dollars site officiel official store boutique commande achetez découvrez discover voor onze deze vous nous notre wir unsere unser jetzt every just more than here what when were they them their also ihre sind wird""".split())
@@ -142,6 +183,27 @@ def envoyer(c, url, cle, lot):
     log("envoi", len(lot), r.status_code, r.text[:80])
 
 
+def un_annonceur(c, url, cle, a):
+    """Trouve le site d'un annonceur, puis lit ses annonces par site. Renvoie les boutiques prêtes à enregistrer."""
+    adv = a["domaine"].split(".")[0].upper()
+    cr = annonces(c, "", adv)
+    sites, marchands, shopify = sites_de(c, cr) if cr else ([], [], False)
+    r = c.post(url + "/api/admin/google/sites", json={"robot": ROBOT, "sites": [{"annonceur": a["domaine"], "sites": sites, "marchands": marchands, "shopify": shopify}]}, headers=entetes(cle), timeout=60)
+    utiles = (r.json().get("utiles") or [])[:1] if r.status_code == 200 else []
+    log(adv, "| sites", sites or "-", "| magasins", marchands[:2] or "-", "| à lire", utiles or "-")
+    out = []
+    for dom in utiles:
+        aw, site = balise(c, dom)
+        if site != "shopify": log("  ", dom, "| pas une boutique Shopify lisible"); continue
+        time.sleep(random.uniform(*PAUSE))   # une lecture de plus = une pause entière de plus
+        cr = annonces(c, dom)
+        x = resumer(c, cr, int(time.time())) if cr else {"actives": 0, "lues": 0}
+        if x.get("actives"): x["produitSite"] = produit_site(c, dom)
+        out.append({"domaine": dom, "niche": a.get("niche"), "pays": a.get("pays"), "balise": aw or None, "site": site, **x})
+        log("  ", dom, "| annonces actives", x["actives"], "/", x["lues"])
+    return out
+
+
 def main():
     url, cle = os.environ["SERVEUR_URL"].rstrip("/"), os.environ["SERVEUR_CLE"]
     # Les 3 robots démarrent en même temps : petit décalage pour ne pas frapper Google à la même seconde.
@@ -152,8 +214,21 @@ def main():
         if d.get("pause_jusqua"):
             log("en pause (blocage Google) jusqu'à", time.strftime("%d/%m %H:%M UTC", time.gmtime(d["pause_jusqua"] / 1000)), "-", d.get("raison") or ""); return
         log("à lire :", len(d.get("boutiques") or []), "sur", d.get("total"), "| déjà réservées par les autres robots :", d.get("reservees"))
+        # 18/12/2026 : un annonceur sans site connu, puis une boutique de l'annuaire, en alternance, au même rythme.
+        try: inconnus = c.get(url + "/api/admin/google/annonceurs", params={"robot": ROBOT, "n": 10}, headers=entetes(cle), timeout=90).json().get("annonceurs") or []
+        except Exception as e: inconnus = []; log("annonceurs :", type(e).__name__)
+        log("annonceurs sans site :", len(inconnus))
         for b in d.get("boutiques") or []:
             if time.time() - t0 > DUREE: break
+            if inconnus:
+                try: lot += un_annonceur(c, url, cle, inconnus.pop(0))
+                except httpx.HTTPError as e: log("annonceur | erreur réseau", type(e).__name__)
+                except Bloque as e:
+                    envoyer(c, url, cle, lot); lot = []
+                    p = c.post(url + "/api/admin/google/pause", json={"robot": ROBOT, "raison": str(e)}, headers=entetes(cle), timeout=60)
+                    log("Google bloque :", e, "-> arrêt, pause de 2 h enregistrée", p.status_code); break
+                time.sleep(random.uniform(*PAUSE))
+                if time.time() - t0 > DUREE: break
             dom = b["domaine"]
             aw, site = balise(c, dom)
             try:
