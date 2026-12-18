@@ -66,7 +66,7 @@ def apercu_shopping(c, url):
     return {"img": m.group(1).replace("\\u003d", "="), "titre": m.group(2)} if m else None
 
 
-# 18/12/2026 : site d'un annonceur dont on ne connaît que le nom, lu dans l'aperçu public de ses annonces (2 aperçus au plus :
+# 18/12/2026 : site d'un annonceur dont on ne connaît que le nom, lu dans l'aperçu public de ses annonces (1 seul aperçu :
 # Google bloque surtout quand on ouvre trop d'aperçus). Les annonces Shopping ne donnent pas l'adresse du site.
 PAS_SITE = re.compile(r"(^|\.)(google\w*|gstatic|doubleclick|googleadservices|googlesyndication|youtube|youtu|ytimg|ampproject|w3|schema|example|github|facebook|instagram|tiktok|"
                       r"apple|whatsapp|wa|t|bit|linktr|amazon|ebay|etsy|temu|aliexpress|shopify|myshopify|cloudflare|jsdelivr|booking)\.[a-z.]{2,6}$", re.I)
@@ -88,7 +88,7 @@ def sites_de(c, cr):
     """Renvoie (sites du plus vu au moins vu, noms de magasins Shopping, vrai si un produit vient de Shopify)."""
     vus, marchands, shopify = {}, [], False
     ap = [((a.get("3") or {}).get("1") or {}).get("4") or "" for a in cr]
-    images = list(dict.fromkeys(u for u in ap if u and "itemIds=" not in u))[:2]
+    images = list(dict.fromkeys(u for u in ap if u and "itemIds=" not in u))[:1]
     for u in images:
         time.sleep(random.uniform(10, 18))
         try: r = c.get(u, headers={"user-agent": UA}, timeout=30)
@@ -134,7 +134,7 @@ def sec(t):
     except Exception: return 0
 
 
-def resumer(c, cr, maintenant):
+def resumer(c, cr, maintenant, max_shop=2):
     """Même résumé que le robot du PC. Pas d'OCR Windows ici : les textes des annonces texte restent au PC."""
     liste = []
     for a in cr:
@@ -153,7 +153,7 @@ def resumer(c, cr, maintenant):
     for x in sorted(actives, key=lambda x: (rang[x["genre"]], -x["jours"])):
         if x["cr"] in vus: continue
         vus.add(x["cr"])
-        if x["genre"] == "shopping" and shop_lus < 2:
+        if x["genre"] == "shopping" and shop_lus < max_shop:
             time.sleep(random.uniform(3, 6)); shop_lus += 1
             p = apercu_shopping(c, x["apercu"])
             if p: x["img"], x["titre"] = p["img"], p["titre"]; produits.append(p)
@@ -197,7 +197,7 @@ def un_annonceur(c, url, cle, a):
         if site != "shopify": log("  ", dom, "| pas une boutique Shopify lisible"); continue
         time.sleep(random.uniform(*PAUSE))   # une lecture de plus = une pause entière de plus
         cr = annonces(c, dom)
-        x = resumer(c, cr, int(time.time())) if cr else {"actives": 0, "lues": 0}
+        x = resumer(c, cr, int(time.time()), 0)   # pas d'aperçu de plus ici if cr else {"actives": 0, "lues": 0}
         if x.get("actives"): x["produitSite"] = produit_site(c, dom)
         out.append({"domaine": dom, "niche": a.get("niche"), "pays": a.get("pays"), "balise": aw or None, "site": site, **x})
         log("  ", dom, "| annonces actives", x["actives"], "/", x["lues"])
