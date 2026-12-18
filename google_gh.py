@@ -134,7 +134,7 @@ def sec(t):
     except Exception: return 0
 
 
-def resumer(c, cr, maintenant, max_shop=2):
+def resumer(c, cr, maintenant, max_shop=1):
     """Même résumé que le robot du PC. Pas d'OCR Windows ici : les textes des annonces texte restent au PC."""
     liste = []
     for a in cr:
