@@ -1,0 +1,19 @@
+name: catalogues
+# 20/12/2026 : lecteur de catalogues déplacé ici (dépôt public, minutes gratuites). Même rythme : une lecture toutes les 2,5 s, aucune en parallèle.
+# Au « 429 » : pause de 15 puis 30 min et reprise ; au 3e freinage du passage, arrêt.
+on:
+  schedule: [{ cron: '7 * * * *' }]
+  workflow_dispatch:
+concurrency: { group: catalogues, cancel-in-progress: false }
+jobs:
+  lire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node catalogues.mjs
+        env:
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
