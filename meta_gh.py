@@ -1,11 +1,11 @@
-"""Robots Meta GitHub de Monark (17/12/2026, Amine : robots Meta GitHub, « le robot se relance 2 h après le blocage »).
+"""Robots Meta GitHub du service (17/12/2026, robots Meta GitHub, « le robot se relance 2 h après le blocage »).
 Même travail que le robot du PC (robots_pc/meta_lent.py, inchangé) : pour chaque boutique du lot, une recherche de son adresse dans la
 bibliothèque publique de pubs Meta (sans compte, sans connexion), puis le nombre de ses pubs actives et l'âge de la plus vieille sont
-envoyés à Monark (même route et même format que le PC : /api/admin/bestus/rendre).
-Plusieurs robots tournent en parallèle (meta_gh.yml, une machine GitHub chacun). Monark leur donne des lots sans chevauchement
+envoyés au serveur (même route et même format que le PC : /api/admin/bestus/rendre).
+Plusieurs robots tournent en parallèle (meta_gh.yml, une machine GitHub chacun). Le serveur leur donne des lots sans chevauchement
 (/api/admin/bestus/meta-lot : boutiques réservées 2 h au nom du robot ; jamais vérifiées d'abord, puis les plus anciennement vérifiées).
 Rythme lent, comme le PC : une boutique toutes les 35 à 50 secondes, une seule à la fois. Aucun contournement (pas de proxy, pas de CAPTCHA).
-Au premier signe de blocage (3 pages sans données de suite, réponse 429, page de connexion ou de contrôle) : arrêt immédiat, et Monark
+Au premier signe de blocage (3 pages sans données de suite, réponse 429, page de connexion ou de contrôle) : arrêt immédiat, et le serveur
 note une pause de 2 h pour ce robot ; les passages suivants s'arrêtent tout de suite jusqu'à la fin de la pause, puis il reprend seul.
 """
 import asyncio, json, os, random, re, sys, time
@@ -18,7 +18,7 @@ URL, CLE = os.environ.get("SERVEUR_URL", "").rstrip("/"), os.environ.get("SERVEU
 ROBOT = os.environ.get("ROBOT", "meta-gh-1")
 H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-# 18/12/2026 (Amine : « boost le process ») : passages de 50 min (comme le PC) au lieu de 25 ; 19/12 : rythme 25-35 s pour les trois (essai de 50 min sur meta-gh-2 : 92 lues, aucun blocage).
+# 18/12/2026 (« boost le process ») : passages de 50 min (comme le PC) au lieu de 25 ; 19/12 : rythme 25-35 s pour les trois (essai de 50 min sur meta-gh-2 : 92 lues, aucun blocage).
 PAUSE = (25, 35)                                      # secondes entre deux boutiques (comme le PC)
 DUREE = int(os.environ.get("DUREE", str(50 * 60)))    # lecture 50 min au plus par passage
 MAXI = int(os.environ.get("MAXI", "100"))
@@ -149,10 +149,10 @@ async def envoyer(c, lot):
         await asyncio.sleep(20)
 
 
-async def pause_monark(c, raison):
+async def pause_serveur(c, raison):
     try:
         rep = await c.post(URL + "/api/admin/bestus/meta-pause", json={"robot": ROBOT, "raison": raison}, headers=H, timeout=60)
-        log("pause de 2 h notée chez Monark :", rep.status_code)
+        log("pause de 2 h notée sur le serveur :", rep.status_code)
     except Exception as e:
         log("pause non notée", type(e).__name__)
 
@@ -182,7 +182,7 @@ async def main():
                     except Blocage as e:
                         log("blocage Meta :", e, ": arrêt immédiat")
                         await envoyer(c, lot); lot = []
-                        await pause_monark(c, str(e)); return
+                        await pause_serveur(c, str(e)); return
                     vues += 1
                     if ok:
                         vides = 0
@@ -194,7 +194,7 @@ async def main():
                     if vides >= 3:
                         log("Meta ne renvoie plus de données (3 pages de suite) : arrêt immédiat")
                         await envoyer(c, lot); lot = []
-                        await pause_monark(c, "3 pages sans données"); return
+                        await pause_serveur(c, "3 pages sans données"); return
                     if len(lot) >= 5: await envoyer(c, lot); lot = []
                     await asyncio.sleep(random.uniform(*PAUSE))
             finally:

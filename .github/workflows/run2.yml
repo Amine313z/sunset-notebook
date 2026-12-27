@@ -1,5 +1,5 @@
 name: run2
-# 14/12/2026 (Amine : « très lent ») : deuxième relais décalé de quelques heures. Quand un relais redémarre
+# 14/12/2026 (« très lent ») : deuxième relais décalé de quelques heures. Quand un relais redémarre
 # (installation 3 à 5 min), l'autre sert les membres : plus d'attente « le lecteur redémarre ».
 on:
   schedule: [{ cron: '47 * * * *' }]

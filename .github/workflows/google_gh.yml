@@ -1,6 +1,6 @@
 name: google_gh
-# 17/12/2026 (Amine : robots Google GitHub) : 3 robots Google Ads en parallèle (une machine GitHub chacun), lents comme celui du PC.
-# Chaque robot : un passage de 25 min toutes les 30 min. Au premier blocage de Google, pause de 2 h enregistrée chez Monark
+# 17/12/2026 (robots Google GitHub) : 3 robots Google Ads en parallèle (une machine GitHub chacun), lents comme celui du PC.
+# Chaque robot : un passage de 25 min toutes les 30 min. Au premier blocage de Google, pause de 2 h enregistrée sur le serveur
 # pour ce robot ; les passages pendant la pause sortent tout de suite (succès), puis reprise automatique.
 # Le robot BigQuery (google_bq.yml) et le robot du PC ne sont pas touchés.
 on:

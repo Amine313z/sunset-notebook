@@ -1,8 +1,8 @@
 name: meta_gh
-# 17/12/2026 (Amine : robots Meta GitHub, « le robot se relance 2 h après le blocage ») : 3 robots en parallèle (une machine GitHub,
-# donc une adresse, chacun) vérifient les pubs Meta des boutiques, comme le robot du PC. Lots sans chevauchement donnés par Monark,
+# 17/12/2026 (robots Meta GitHub, « le robot se relance 2 h après le blocage ») : 3 robots en parallèle (une machine GitHub,
+# donc une adresse, chacun) vérifient les pubs Meta des boutiques, comme le robot du PC. Lots sans chevauchement donnés par le serveur,
 # rythme lent (une boutique toutes les 35 à 50 s), 50 min de lecture par passage (18/12). Au premier blocage : arrêt, pause de 2 h notée chez
-# Monark pour ce robot, les passages suivants s'arrêtent tout de suite jusqu'à la fin de la pause, puis il reprend seul.
+# le serveur pour ce robot, les passages suivants s'arrêtent tout de suite jusqu'à la fin de la pause, puis il reprend seul.
 on:
   schedule: [{ cron: '10,40 * * * *' }]   # toutes les 30 min
   workflow_dispatch:

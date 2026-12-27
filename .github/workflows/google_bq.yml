@@ -1,5 +1,5 @@
 name: google
-# 15/12/2026 (Amine) : onglet Google Ads de Monark. Données officielles de Google dans BigQuery (pas de lecture du site).
+# 15/12/2026 : onglet Google Ads du service. Données officielles de Google dans BigQuery (pas de lecture du site).
 # Environ 50 Go par passage sur 1 To gratuit par mois : un passage tous les 2 jours.
 on:
   schedule: [{ cron: '40 5 */2 * *' }]

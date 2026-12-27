@@ -1,7 +1,7 @@
-"""Onglet Google Ads de Monark (15/12/2026, demande d'Amine) : petites boutiques qui démarrent fort sur Google.
+"""Onglet Google Ads du service (15/12/2026) : petites boutiques qui démarrent fort sur Google.
 Source : jeu de données officiel de Google (Ads Transparency Center) dans BigQuery, rien n'est lu sur le site de Google.
 Une lecture coûte environ 50 Go du quota gratuit (1 To par mois) : un passage tous les 2 jours.
-Utilisation : python google_bq.py [fichier.json déjà lu] (ENVOYER=1 : envoi au serveur Monark)
+Utilisation : python google_bq.py [fichier.json déjà lu] (ENVOYER=1 : envoi au serveur)
 """
 import json, os, re, sys, urllib.request
 
@@ -10,13 +10,13 @@ PAS_BOUTIQUE = re.compile(r"media|agenc|digital|marketing|advert|werbung|consult
                           r"solutions|solucoes|soluções|interactive|\bapps?\b|making science|trakken|performance|clickbridge|\bads\b|科技|网络|游戏|"
                           r"publicidad|publicidade|havas|publicis|dentsu|omnicom|groupm|negocios|data\.rocks|communication|holding|invest|bank|insurance|versicherung|university|school|academy", re.I)
 
-THEMES = {  # thème Google -> niche Monark (mêmes clés que l'onglet)
+THEMES = {  # thème Google -> niche du service (mêmes clés que l'onglet)
     "Home & Garden": "maison", "Apparel": "mode-accessoires", "Apparel & Accessories": "mode-accessoires",
     "Beauty & Personal Care": "beaute-outils", "Health & Beauty": "beaute-outils", "Sports & Fitness": "sport-fitness",
     "Autos & Vehicles": "voiture", "Computers & Consumer Electronics": "gadgets-tech", "Electronics": "gadgets-tech",
     "Pets & Animals": "animaux", "Occasions & Gifts": "maison", "Shopping": "", "Commercial": "",
 }
-# 16/12/2026 (Amine) : États-Unis, Canada et Europe seulement.
+# 16/12/2026 : États-Unis, Canada et Europe seulement.
 PAYS = ["US", "CA", "GB", "IE", "FR", "BE", "LU", "NL", "DE", "AT", "CH", "IT", "ES", "PT", "DK", "SE", "NO", "FI", "PL", "CZ", "SK", "HU",
         "RO", "BG", "GR", "HR", "SI", "EE", "LV", "LT", "CY", "MT", "IS"]
 

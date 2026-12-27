@@ -1,4 +1,4 @@
-"""14/12/2026 (Amine : « range-les ») — boutiques actives de Concurrents rangées dans la mauvaise niche (mascara dans Bébé,
+"""14/12/2026 (« range-les ») — boutiques actives de Concurrents rangées dans la mauvaise niche (mascara dans Bébé,
 litière pour chat dans Bébé, aspirateur dans Voiture...). Une boutique change de niche seulement si la photo de son produit
 (CLIP) ET un mot de son nom désignent la même autre niche, et qu'aucun mot du nom ne colle à sa niche actuelle.
 APPLIQUER=1 pour déplacer, sinon simple rapport."""

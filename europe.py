@@ -1,4 +1,4 @@
-"""14/12/2026 — Fenêtre Europe (Monark). Pour chaque best-seller US : est-il déjà poussé en pub en France, Allemagne,
+"""14/12/2026 — Fenêtre Europe (app). Pour chaque best-seller US : est-il déjà poussé en pub en France, Allemagne,
 Espagne, Italie ? Nom traduit dans chaque langue + photo très proche (CLIP), boutiques européennes distinctes.
 Robot séparé de bestus.py : Meta bloque après ~230 pages, la vérification Europe faite en fin de passage ne lisait rien.
 Ici, ~45 produits par passage (4 pages chacun, ~180 pages), les moins récemment vérifiés d'abord."""
@@ -11,7 +11,7 @@ from bestus import en_europe, traduire, URL, CLE, H, ETAT
 
 _TR = {}
 def titres_fr(titres):
-    """Nom affiché dans Monark : le vrai titre de la pub traduit en français (pas le nom tiré de l'adresse)."""
+    """Nom affiché dans l’app : le vrai titre de la pub traduit en français (pas le nom tiré de l'adresse)."""
     import torch
     from transformers import MarianMTModel, MarianTokenizer
     if not titres: return []

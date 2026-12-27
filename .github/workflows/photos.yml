@@ -1,5 +1,5 @@
 name: photos
-# 14/12/2026 (Amine) : vraie photo, titre et prix des best-sellers, lus sur la page produit de chaque boutique (pas de Meta).
+# 14/12/2026 : vraie photo, titre et prix des best-sellers, lus sur la page produit de chaque boutique (pas de Meta).
 on:
   schedule: [{ cron: '30 3,15 * * *' }]
   workflow_dispatch:

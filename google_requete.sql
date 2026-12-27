@@ -1,5 +1,5 @@
--- Monark, onglet Google Ads (15/12/2026) : petites boutiques qui démarrent fort sur Google, par thème.
--- 16/12/2026 (Amine) : seulement les annonces diffusées aux États-Unis, au Canada et en Europe.
+-- Onglet Google Ads (15/12/2026) : petites boutiques qui démarrent fort sur Google, par thème.
+-- 16/12/2026 : seulement les annonces diffusées aux États-Unis, au Canada et en Europe.
 -- Première annonce il y a moins de 6 mois, 5 à 200 annonces actives, de nouvelles annonces cette semaine.
 WITH cr AS (
   SELECT advertiser_id, advertiser_disclosed_name AS nom, advertiser_location AS pays, topic, ad_format_type AS fmt,

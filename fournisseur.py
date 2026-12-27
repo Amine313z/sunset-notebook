@@ -109,7 +109,7 @@ JS_LISTE = """() => {
 
 async def recherche_ali(q, pays):
     # 17/12/2026 : titres toujours en anglais (site global), quel que soit le pays ; seuls la devise et le pays de livraison changent.
-    # Avant, NL/DE/IT rendaient des titres néerlandais, allemands, italiens que Monark ne comprenait pas.
+    # Avant, NL/DE/IT rendaient des titres néerlandais, allemands, italiens que le serveur ne comprenait pas.
     site, dev, loc = REGIONS.get(pays, REGIONS["FR"])
     site, loc = ("usa", "en_US") if pays == "US" else ("glo", "en_US")
     pays = pays if pays in REGIONS else "FR"
@@ -214,7 +214,7 @@ def construire_requetes(d):
 
 
 def marquer_prix(x):
-    """Prix d'appel (≤ 1,5) : le candidat est gardé avec son prix max et marqué « prix à vérifier » (Monark trie les faux)."""
+    """Prix d'appel (≤ 1,5) : le candidat est gardé avec son prix max et marqué « prix à vérifier » (le serveur trie les faux)."""
     try:
         p = float(x.get("prix") or 0)
     except (TypeError, ValueError):

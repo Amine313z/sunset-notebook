@@ -1,12 +1,12 @@
-"""Robots Google Ads de Monark sur GitHub (17/12/2026, Amine : robots Google GitHub, « le robot se relance 2 h après le blocage »).
+"""Robots Google Ads du service sur GitHub (17/12/2026, robots Google GitHub, « le robot se relance 2 h après le blocage »).
 Même travail et même rythme lent que le robot du PC (robots_pc/google_lent.py, inchangé) : pour chaque boutique du lot,
   1. balise Google Ads (AW-...) dans sa page d'accueil ;
   2. ses annonces dans la bibliothèque publique de Google (Centre de transparence publicitaire), une requête par boutique,
      une boutique toutes les 70 à 100 secondes.
-Trois robots tournent en parallèle (gh1, gh2, gh3), chacun sur sa machine GitHub. Monark leur donne des lots différents
+Trois robots tournent en parallèle (gh1, gh2, gh3), chacun sur sa machine GitHub. Le serveur leur donne des lots différents
 (réservés 1 h 30) et différents de celui du PC.
 Au premier signe de blocage (429, page de vérification, réponse qui n'est pas du JSON, réponses vides en série) : arrêt immédiat
-et pause de 2 h enregistrée chez Monark pour CE robot. Les passages suivants voient la pause et sortent tout de suite.
+et pause de 2 h enregistrée sur le serveur pour CE robot. Les passages suivants voient la pause et sortent tout de suite.
 Aucun contournement : pas de proxy, pas de navigateur caché, pas de CAPTCHA.
 Variables : SERVEUR_URL, SERVEUR_CLE (secrets GitHub), ROBOT (gh1, gh2, gh3), DUREE (secondes, 25 min par défaut).
 Aucune clé dans ce fichier (dépôt public).

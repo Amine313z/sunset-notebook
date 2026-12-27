@@ -1,4 +1,4 @@
-"""14/12/2026 (Amine : « il y a encore des produits basiques ») — même juge sévère que tri.py, appliqué aux PRODUITS
+"""14/12/2026 (« il y a encore des produits basiques ») — même juge sévère que tri.py, appliqué aux PRODUITS
 best-sellers (Produits gagnants : Fenêtre Europe et Best-sellers). Vraie photo + titre lus sur la page produit de la boutique,
 photo de la pub en secours. APPLIQUER=1 pour envoyer le verdict au serveur, sinon simple rapport."""
 import asyncio, json, os, re

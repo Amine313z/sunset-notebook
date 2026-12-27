@@ -1,4 +1,4 @@
-"""14/12/2026 (Amine) — Produits gagnants : vraie photo du produit, lue sur la page produit de la boutique
+"""14/12/2026 — Produits gagnants : vraie photo du produit, lue sur la page produit de la boutique
 (fichier public /products/<produit>.js de Shopify : photo principale, titre, prix). Pas de lecture Meta ici."""
 import asyncio, json, os, re
 import httpx

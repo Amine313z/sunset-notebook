@@ -66,7 +66,7 @@ def propre(a):
             "plateformes": a.get("publisher_platform") or [], "texte": ((s.get("body") or {}).get("text") or carte.get("body") or "")[:800],
             "titre": s.get("title") or carte.get("title"), "bouton": s.get("cta_text"), "lien": lien, "site": site, "image": img,
             "video": bool(s.get("videos") or carte.get("video_hd_url")),
-            # 13/12/2026 : adresse de la vidéo (Meta, publique) pour la lire directement dans Monark ; la version légère d'abord.
+            # 13/12/2026 : adresse de la vidéo (Meta, publique) pour la lire directement dans l’app ; la version légère d'abord.
             "videoUrl": (lambda v: v.get("video_sd_url") or v.get("video_hd_url"))(((s.get("videos") or [{}])[0] or {}) if s.get("videos") else carte) or None,
             "lienMeta": f"https://www.facebook.com/ads/library/?id={a['ad_archive_id']}"}
 
@@ -89,7 +89,7 @@ async def lire_page(url, pubs, defile=0, maxi=200, pret=None):
         page.on("response", lambda r: asyncio.ensure_future(capter(r)))
         await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
         rep = await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        # 17/12/2026 (Amine : robots Meta GitHub) : signe de blocage (réponse 429, page de connexion ou de contrôle) gardé pour bestus.py.
+        # 17/12/2026 (robots Meta GitHub) : signe de blocage (réponse 429, page de connexion ou de contrôle) gardé pour bestus.py.
         if (rep is not None and rep.status == 429) or re.search(r"/login|/checkpoint|login\.php", page.url):
             ETAT["signe"] = "réponse 429" if rep is not None and rep.status == 429 else "page de connexion ou de contrôle"
         html = ""
@@ -255,7 +255,7 @@ def langue_pubs(textes):
     n = {k: len(re.findall(v, t)) for k, v in MOTS_LANGUE.items()}
     k = max(n, key=n.get); return k if n[k] >= 3 else None
 
-# 13/12/2026 (Amine : « que de l'anglais ou l'Europe ») : en recherche « tous pays », seuls les marchés anglophones et européens comptent.
+# 13/12/2026 (« que de l'anglais ou l'Europe ») : en recherche « tous pays », seuls les marchés anglophones et européens comptent.
 TLD_OK = set("eu fr be de es it nl pt ch at lu ie uk gb se no dk fi pl cz sk hu ro bg gr hr si ee lv lt is mt cy us ca au nz co io ai me tv gg so cc to".split())
 DEV_OK = set("EUR GBP USD CAD AUD NZD CHF SEK NOK DKK PLN CZK HUF RON BGN ISK".split())
 ECRITURE_HORS = re.compile(r"[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u0400-\u04FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
@@ -506,7 +506,7 @@ async def pubs(d):
             await noter_photos(concurrents, ref)
             concurrents.sort(key=lambda c: -(c.get("ressemblance") or 0))
         else:
-            # 13/12/2026 : ce qui marche d'abord (même règle que Monark), pour que les 20 gardés soient des preuves et pas des tests.
+            # 13/12/2026 : ce qui marche d'abord (même règle que le serveur), pour que les 20 gardés soient des preuves et pas des tests.
             def rang(c):
                 j, n, v = c["plusAncienne"] or 0, c["surLeProduit"] or c["nbPubs"] or 0, c["maxVersions"] or 1
                 return 0 if (j >= 90 or (j >= 30 and n >= 5)) else 1 if (n >= 3 or (j >= 30 and (v >= 2 or n >= 2))) else 2

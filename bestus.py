@@ -1,6 +1,6 @@
 """Best-sellers des États-Unis : pubs Meta actives depuis longtemps, par niche, et présence du même produit en Europe.
 Lecture de la bibliothèque publique de pubs (même méthode que moteur.py). Rien n'est acheté, aucune connexion.
-Utilisation : python bestus.py [niches séparées par des virgules] -> bestus.json (ENVOYER=1 : envoi au serveur Monark)
+Utilisation : python bestus.py [niches séparées par des virgules] -> bestus.json (ENVOYER=1 : envoi au serveur)
 """
 import asyncio
 import json, os, random, re, sys, time
@@ -9,7 +9,7 @@ from urllib.parse import quote, urlparse
 import httpx, numpy as np
 import moteur
 
-# Mots de recherche US par niche (anglais). Choix Monark (à valider) : larges, pour ramener des produits variés.
+# Mots de recherche US par niche (anglais). Choix du service (à valider) : larges, pour ramener des produits variés.
 NICHES = {
     "maison": ["home gadget", "home organization", "led lamp", "cleaning tool"],
     "cuisine": ["kitchen gadget", "kitchen tool", "cooking gadget", "kitchen organizer"],
@@ -24,7 +24,7 @@ NICHES = {
     "sommeil": ["sleep pillow", "neck pillow", "sleep better"],
 }
 NICHES["mode"] = ["women accessories", "jewelry", "handbag", "women clothing", "sunglasses"]
-# 14/12/2026 (Amine : 80 à 100 concurrents par niche) : plus de mots par niche, tournés à chaque passage (4 passages par jour).
+# 14/12/2026 (80 à 100 concurrents par niche) : plus de mots par niche, tournés à chaque passage (4 passages par jour).
 # Chaque passage lit 4 mots aux États-Unis et 2 dans les autres pays ; en 2 jours tous les mots ont été lus.
 PLUS_MOTS = {
     "maison": ["problem solving gadget", "home hack", "space saving", "smart home device", "bathroom gadget", "laundry gadget"],
@@ -40,7 +40,7 @@ PLUS_MOTS = {
     "sommeil": ["sleep mask", "white noise", "cooling pillow", "anti snoring", "sleep aid", "mouth tape"],
     "mode": ["minimalist wallet", "hair accessories", "shapewear", "watch", "earrings", "travel bag"],
 }
-# 14/12/2026 soir (Amine : 500 boutiques par niche, du neuf chaque jour) : ~30 mots par niche, produits qui règlent un problème,
+# 14/12/2026 soir (500 boutiques par niche, du neuf chaque jour) : ~30 mots par niche, produits qui règlent un problème,
 # tournés à chaque passage (8 par jour, toutes les 3 h) : chaque page lue tombe plus souvent sur des boutiques jamais vues.
 PLUS_MOTS2 = {
     "maison": ["shower filter", "drain cleaner", "lint remover", "fabric shaver", "window cleaning robot", "electric scrubber", "mold remover", "door draft stopper",
@@ -76,7 +76,7 @@ for _n, _l in PLUS_MOTS.items():
     _tous = NICHES[_n] + [m for m in _l if m not in NICHES[_n]]
     TOUS_MOTS[_n] = _tous
     NICHES[_n] = [_tous[(_passe * 4 + i) % len(_tous)] for i in range(4)]
-CONNUES = set()   # 16/12/2026 (levier 2) : boutiques déjà connues de Monark
+CONNUES = set()   # 16/12/2026 (levier 2) : boutiques déjà connues du service
 
 
 def choisir_mots():
@@ -122,7 +122,7 @@ PLUS = {
     "jardin": [("garden hose", "tuyau arrosage"), ("planter", "jardinière"), ("bird feeder", "mangeoire oiseaux"), ("pool accessories", "accessoire piscine")],
     "mode-accessoires": [("women bag", "sac femme"), ("sunglasses", "lunettes de soleil"), ("watch", "montre"), ("hair accessories", "accessoire cheveux"), ("wallet", "portefeuille")],
 }
-# Choix Monark (à valider) : ce qui n'est pas une boutique de produits pour particuliers.
+# Choix du service (à valider) : ce qui n'est pas une boutique de produits pour particuliers.
 PAS_ECOM = re.compile(r"\b(gym|gyms|health club|fitness club|studio|studios|clinic|dental|chiropractic|physio|insurance|realty|real estate|mortgage|loan|"
                       r"course|courses|coaching|webinar|masterclass|academy|consult|agency|corporation|corp|industrial|industries|abrasives?|wholesale|b2b|"
                       r"supply co|manufacturing|contractor|plumbing|hvac|roofing|dealership|church|university|school|hospital)\b", re.I)
@@ -149,7 +149,7 @@ def sauver_memoire():
 
 
 async def bloquer(raison):
-    """17/12/2026 (Amine : robots Meta GitHub) : arrêt immédiat des lectures Meta de ce passage, pause de 2 h notée chez Monark."""
+    """17/12/2026 (robots Meta GitHub) : arrêt immédiat des lectures Meta de ce passage, pause de 2 h notée sur le serveur."""
     if ETAT["bloque"]: return
     ETAT["bloque"] = True
     print(f"Meta : blocage ({raison}) après {ETAT['pages']} pages : arrêt des lectures, pause de 2 h pour {ROBOT_ID}", flush=True)
@@ -157,11 +157,11 @@ async def bloquer(raison):
         try:
             async with httpx.AsyncClient(timeout=60) as c:
                 r = await c.post(URL + "/api/admin/bestus/meta-pause", json={"robot": ROBOT_ID, "raison": raison[:100]}, headers=H)
-                print("pause notée chez Monark :", r.status_code, flush=True)
+                print("pause notée sur le serveur :", r.status_code, flush=True)
         except Exception as e: print("pause non notée :", type(e).__name__, flush=True)
 
 
-# 18/12/2026 (Amine : « Oui, corrige-les ») : les robots best-sellers lisaient ~20 pages par minute et Meta les arrêtait après 60 à 170 pages.
+# 18/12/2026 (« Oui, corrige-les ») : les robots best-sellers lisaient ~20 pages par minute et Meta les arrêtait après 60 à 170 pages.
 # Maintenant : une page à la fois, 14 à 20 s de pause (~3 par minute), 95 min au plus par passage (la suite au passage suivant).
 PAUSE_ROBOT, DUREE_ROBOT, SANS_REPONSE_MAX, ZEROS_MAX = (14, 20), 95 * 60, 6, 12
 VERROU, DEBUT, COMPTE = asyncio.Lock(), time.time(), {"pubs": 0, "zero": 0, "sansReponse": 0}
@@ -220,7 +220,7 @@ async def lire_avant(url, brut):
     avant = len(brut)
     await moteur.lire_page(url, brut)
     ETAT["pages"] += 1
-    # 17/12/2026 (Amine : robots Meta GitHub) : réponse 429 ou page de connexion / de contrôle vue par moteur.py = blocage certain.
+    # 17/12/2026 (robots Meta GitHub) : réponse 429 ou page de connexion / de contrôle vue par moteur.py = blocage certain.
     if ROBOT_ID and moteur.ETAT.get("signe"):
         await bloquer(moteur.ETAT["signe"]); return
     await asyncio.sleep(random.uniform(1.5, 3.5))
@@ -237,12 +237,12 @@ async def lire_avant(url, brut):
             print(f"Meta bloque toujours après {ETAT['pages']} pages : arrêt des lectures pour cette nuit", flush=True)
             ETAT["bloque"] = True
 MOTS_TRAD = {}
-JOURS_MIN = 21           # 15/12/2026 (Amine : « on est trop restreint ») : 21 jours au lieu de 30 ; le label Best-seller (30 j) est calculé côté app
-# 14/12/2026 (Amine : « il faut voir 2-3 semaines, mais savoir si le produit a du succès ») : classement Tendance.
+JOURS_MIN = 21           # 15/12/2026 (« on est trop restreint ») : 21 jours au lieu de 30 ; le label Best-seller (30 j) est calculé côté app
+# 14/12/2026 (« il faut voir 2-3 semaines, mais savoir si le produit a du succès ») : classement Tendance.
 # Produit dont la pub tourne depuis 14 à 29 jours ET qui montre déjà du succès (5 pubs ou plus, 2 boutiques ou plus, ou 4 versions).
 JOURS_TENDANCE, TENDANCE_PAR_NICHE = 7, 25   # 15/12/2026 : dès 7 jours, 25 par niche
 PAR_NICHE = 40           # produits gardés par niche (15/12/2026 : 40 au lieu de 15)
-# 13/12/2026 (Amine) : un best-seller = pub de 30 jours ou plus ET (5 pubs actives ou plus sur le produit OU 3 boutiques ou plus qui le vendent).
+# 13/12/2026 : un best-seller = pub de 30 jours ou plus ET (5 pubs actives ou plus sur le produit OU 3 boutiques ou plus qui le vendent).
 MIN_PUBS, MIN_BOUTIQUES = 3, 2   # 15/12/2026 : base plus large
 VERIF_PAR_NICHE = 15     # nouvelles boutiques dont on lit toutes les pubs, par niche et par passage (3 passages par jour)
 VERIF_GARDE = 3 * 86400  # une boutique vérifiée n'est pas relue pendant 3 jours (mémoire gardée entre les passages)
@@ -253,9 +253,9 @@ VIDES = set("products product new best sale official shop buy now the and for wi
 
 URL, CLE = os.environ.get("SERVEUR_URL", "").rstrip("/"), os.environ.get("SERVEUR_CLE", "")
 H = {"x-admin-cle": CLE, "user-agent": "notebook-runner"}
-# 17/12/2026 (Amine : robots Meta GitHub) : plusieurs robots best-sellers en parallèle (bestus.yml, une machine GitHub chacun).
+# 17/12/2026 (robots Meta GitHub) : plusieurs robots best-sellers en parallèle (bestus.yml, une machine GitHub chacun).
 # TRANCHE = « k/N » : ce robot lit seulement les niches k, k+N, k+2N… (ordre alphabétique) : aucune niche lue par deux robots.
-# ROBOT_ID (bestus-1, bestus-2…) : au premier blocage Meta, arrêt des lectures et pause de 2 h notée chez Monark pour ce robot ;
+# ROBOT_ID (bestus-1, bestus-2…) : au premier blocage Meta, arrêt des lectures et pause de 2 h notée sur le serveur pour ce robot ;
 # les passages suivants s'arrêtent tout de suite jusqu'à la fin de la pause, puis il reprend seul. Sans ROBOT_ID : comportement d'avant.
 ROBOT_ID = os.environ.get("ROBOT_ID", "")
 try:
@@ -345,7 +345,7 @@ async def lire_niche(niche, mots, pays="US"):
         g.update({"page": a0["page"], "titrePub": titre_pub(a0), "texte": (a0["texte"] or "")[:300], "image": a0["image"], "video": any(a["video"] for a in l),
                   "jours": a0["jours"], "debut": a0["debut"], "nbPubs": len(l), "versions": max(a["versions"] for a in l),
                   "lienMeta": a0["lienMeta"], "videoUrl": a0.get("videoUrl"), "nom": nom_slug(g["slug"])})
-        # Classement (choix Monark, à valider) : ancienneté de la plus vieille pub, puis nombre de pubs et de versions.
+        # Classement (Choix du service, à valider) : ancienneté de la plus vieille pub, puis nombre de pubs et de versions.
         g["score"] = round(g["jours"] * (1 + min(g["nbPubs"], 6) / 6) * (1 + min(g["versions"], 6) / 12))
         if g["image"] and g["nom"]: out.append(g)
     out.sort(key=lambda g: -g["score"])
@@ -633,7 +633,7 @@ async def finaliser(n, prods, cache):
 
 async def main():
     niches = [n for n in (sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else NICHES) if n in NICHES and n in TRANCHE]
-    # 17/12/2026 (Amine : robots Meta GitHub) : robot en pause après un blocage : rien à lire avant la fin de la pause (sortie propre).
+    # 17/12/2026 (robots Meta GitHub) : robot en pause après un blocage : rien à lire avant la fin de la pause (sortie propre).
     if ROBOT_ID and URL and CLE:
         try:
             async with httpx.AsyncClient(timeout=30) as c:

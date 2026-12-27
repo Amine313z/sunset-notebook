@@ -1,5 +1,5 @@
 name: tri_produits
-# 14/12/2026 (Amine) : juge sévère sur les produits best-sellers (Produits gagnants), chaque jour après le tri des boutiques.
+# 14/12/2026 : juge sévère sur les produits best-sellers (Produits gagnants), chaque jour après le tri des boutiques.
 on:
   schedule: [{ cron: '30 7 * * *' }]
   workflow_dispatch:

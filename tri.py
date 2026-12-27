@@ -1,4 +1,4 @@
-"""13/12/2026 — Tri des listes de Concurrents par niche (demande d'Amine : « que des bons produits de niche e-commerce »).
+"""13/12/2026 — Tri des listes de Concurrents par niche (demande : « que des bons produits de niche e-commerce »).
 Pour chaque boutique de l'annuaire : le produit de sa pub (ou 3 produits de son catalogue public) est comparé aux niches
 (photo + nom, CLIP). Une boutique dont aucun produit n'est de sa niche est retirée ; le robot des best-sellers la remplace.
 APPLIQUER=1 pour retirer vraiment, sinon simple rapport. NICHE=jardin pour une seule niche."""
@@ -45,12 +45,12 @@ for k, v in ANNUAIRE.items(): CLE_DE.setdefault(v, []).append(k)   # maison -> [
 CADEAU = ("gift card", "carte cadeau", "shipping protection", "insurance", "route ", "warranty", "tip")
 
 
-# 14/12/2026 (Amine) : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
+# 14/12/2026 : pas de grandes marques ni de boutiques généralistes. Un catalogue de 250 produits ou plus = magasin
 # généraliste ou grande enseigne, pas une boutique de niche comme ses exemples (fontaine à chat, correcteur de posture...).
-SEVERE = os.environ.get("SEVERE", "1") == "1"   # 14/12/2026 : règles sévères validées par Amine (« Oui, applique »)
-BANAL_SEUIL = float(os.environ.get("BANAL_SEUIL") or (0.0 if SEVERE else 0.03))   # 14/12/2026 soir (Amine : « drap, plante, c'est nul ») : 0.03 -> 0.0, plus sévère
-GROS_CATALOGUE = 500   # 14/12/2026 (Amine) : 500 produits ou plus = grande marque / généraliste
-NOUVEAU = True   # 14/12/2026 : retrait des grandes marques validé par Amine (seuil 500) ; le rangement dans une autre niche est coupé (2 erreurs sur 3)
+SEVERE = os.environ.get("SEVERE", "1") == "1"   # 14/12/2026 : règles sévères validées (« Oui, applique »)
+BANAL_SEUIL = float(os.environ.get("BANAL_SEUIL") or (0.0 if SEVERE else 0.03))   # 14/12/2026 soir (« drap, plante, c'est nul ») : 0.03 -> 0.0, plus sévère
+GROS_CATALOGUE = 500   # 14/12/2026 : 500 produits ou plus = grande marque / généraliste
+NOUVEAU = True   # 14/12/2026 : retrait des grandes marques validé (seuil 500) ; le rangement dans une autre niche est coupé (2 erreurs sur 3)
 
 
 async def produits_de(b, sem):
@@ -65,7 +65,7 @@ async def produits_de(b, sem):
         except Exception:
             l = []
     b["_catalogue"] = len(l) if l else None
-    # 14/12/2026 (Amine : « que des produits de niche ») : on juge le VRAI produit de la boutique (photo et nom de sa fiche),
+    # 14/12/2026 (« que des produits de niche ») : on juge le VRAI produit de la boutique (photo et nom de sa fiche),
     # pas l'image ni le texte de la pub. Le lien de la pub donne la fiche (/products/<handle>), déjà dans le catalogue lu.
     m = re.search(r"/products/([^/?#]+)", p.get("url") or "")
     if m and l:
@@ -84,8 +84,8 @@ async def produits_de(b, sem):
     return out
 
 
-# 14/12/2026 (Amine : « produits trop banals ») : produit de tous les jours ou produit gagnant (résout un problème, effet « wow ») ?
-# Pour l'instant en ESSAI seulement : affiché dans le rapport (« (banal) »), rien n'est retiré avant validation d'Amine.
+# 14/12/2026 (« produits trop banals ») : produit de tous les jours ou produit gagnant (résout un problème, effet « wow ») ?
+# Pour l'instant en ESSAI seulement : affiché dans le rapport (« (banal) »), rien n'est retiré avant validation.
 BANAL = ["a plain t-shirt", "a plain sweater", "a scented candle", "a coffee mug", "a sofa", "a bed with sheets", "a plain dress",
          "a pair of sneakers", "a plain bag", "a picture frame", "a vase", "a rug on the floor", "plain socks", "a lamp", "a chair",
          "folded bed sheets", "a duvet cover", "a pillow", "a towel", "a blanket", "a potted plant", "a houseplant", "flowers",
@@ -131,7 +131,7 @@ async def juger(b, sem):
     return {"banal": bn, "est_banal": est_banal, "ok": oui > 0 and not gros and not est_banal, "dans": oui > 0, "tops": tops, "vers": vers, "gros": gros}
 
 
-# 14/12/2026 (Amine) : noms des produits en français dans Monark (traduction locale gratuite, modèle Helsinki-NLP opus-mt-en-fr).
+# 14/12/2026 : noms des produits en français dans l’app (traduction locale gratuite, modèle Helsinki-NLP opus-mt-en-fr).
 _TR = {}
 def en_francais(titres):
     if not titres: return []
@@ -178,14 +178,14 @@ async def main():
             rapport.append(f"{b['niche']:16} {b['origine']:45} {x['raison']}")
         print(f"{i + len(lot)}/{len(bts)} : gardées {garde}, hors niche {len(retirer)}, illisibles {inconnu}", flush=True)
     print("\n".join(rapport), flush=True)
-    # Essai « banal » : les 40 plus banales et les 20 plus « gagnantes », pour régler le seuil avec Amine.
+    # Essai « banal » : les 40 plus banales et les 20 plus « gagnantes », pour régler le seuil.
     BANALS.sort(reverse=True)
     print("\n(banal) plus banales :", flush=True)
     for x in BANALS[:40]: print(f"(banal) {x[0]:+.3f} {x[1]:16} {x[2]:45} {x[3]}", flush=True)
     print("(banal) plus gagnantes :", flush=True)
     for x in BANALS[-20:]: print(f"(banal) {x[0]:+.3f} {x[1]:16} {x[2]:45} {x[3]}", flush=True)
     json.dump(retirer, open("tri.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    # Vrais produits des boutiques gardées : nom, photo et prix affichés dans Monark à la place du texte de la pub.
+    # Vrais produits des boutiques gardées : nom, photo et prix affichés dans l’app à la place du texte de la pub.
     partis = {x["origine"] for x in retirer}
     vrais = [b["_vrai"] for b in bts if b.get("_vrai") and b["origine"] not in partis]
     print("vrais produits lus :", len(vrais), flush=True)

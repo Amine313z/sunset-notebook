@@ -1,4 +1,4 @@
-"""14/12/2026 (Amine : « remplis Monark ») — boutiques retirées le 13/12 pour « mauvaise niche » (pas les grandes marques ni
+"""14/12/2026 (« remplis ») — boutiques retirées le 13/12 pour « mauvaise niche » (pas les grandes marques ni
 les produits banals) : rejugées seulement sur « produit basique ou non » (même juge sévère que tri.py) et sur la taille du catalogue.
 Celles qui ont un vrai produit de niche reviennent dans leur liste. APPLIQUER=1 pour les remettre, sinon simple rapport."""
 import asyncio, os

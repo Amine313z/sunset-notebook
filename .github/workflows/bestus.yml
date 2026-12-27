@@ -1,12 +1,12 @@
 name: bestus
 # Chaque nuit : best-sellers US, boutiques de Concurrents tirées des pubs Meta, vérification de l'annuaire et remplacement des boutiques sans pub.
 on:
-  schedule: [{ cron: '0 */2 * * *' }]  # 17/12 (Amine : « augmente ») : toutes les 2 h ;   # 14/12 soir (Amine : « remplis Monark ») : 8 passages par jour, mots tournés
+  schedule: [{ cron: '0 */2 * * *' }]  # 17/12 (« augmente ») : toutes les 2 h ;   # 14/12 soir (« remplis ») : 8 passages par jour, mots tournés
   workflow_dispatch:
     inputs:
       annuaire: { description: "boutiques de l'annuaire à vérifier", default: '200' }
-# 17/12/2026 (Amine : robots Meta GitHub) : 3 robots en parallèle (une machine GitHub chacun), chacun sur un tiers des niches (aucune
-# niche lue deux fois), même rythme qu'avant par robot. Au premier blocage Meta : arrêt, pause de 2 h notée chez Monark pour ce robot,
+# 17/12/2026 (robots Meta GitHub) : 3 robots en parallèle (une machine GitHub chacun), chacun sur un tiers des niches (aucune
+# niche lue deux fois), même rythme qu'avant par robot. Au premier blocage Meta : arrêt, pause de 2 h notée sur le serveur pour ce robot,
 # les passages suivants s'arrêtent tout de suite jusqu'à la fin de la pause, puis il reprend seul. Seul le robot 1 vérifie l'annuaire.
 # Groupe propre à chaque robot (avant : groupe « bestus » partagé avec annuaire.yml, qui a maintenant le sien).
 jobs:

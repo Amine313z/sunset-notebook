@@ -1,4 +1,4 @@
-"""Produits gagnants tirés des boutiques concurrentes déjà connues (15/12/2026, Amine : « faut vraiment que ça augmente »).
+"""Produits gagnants tirés des boutiques concurrentes déjà connues (15/12/2026, « faut vraiment que ça augmente »).
 Les pubs Meta de ces boutiques sont déjà en base (relevés précédents) : aucune nouvelle lecture de Meta ici.
 Pour chaque boutique : son produit dont la pub tourne depuis le plus longtemps, puis les mêmes règles que bestus.py
 (niche vérifiée sur la photo, même produit chez plusieurs boutiques, ancienneté, nombre de pubs, tri des produits ensuite).
@@ -62,7 +62,7 @@ async def main():
         for g in prods:
             if g["cle"] not in uniq or g["score"] > uniq[g["cle"]]["score"]: uniq[g["cle"]] = g
         fin, st = await B.finaliser(n, list(uniq.values()), cache)
-        # 15/12/2026 (Amine, sources vérifiées) : une pub qui tourne sans coupure depuis 60 jours ou plus est un signe de rentabilité,
+        # 15/12/2026 (sources vérifiées) : une pub qui tourne sans coupure depuis 60 jours ou plus est un signe de rentabilité,
         # même avec 1 ou 2 pubs connues. Garde-fous : boutique relue il y a moins de 3 jours (pub encore active, sinon le produit
         # n'est plus renvoyé et sort de la liste au bout de 7 jours) et même tri de niche que les autres produits.
         pris = {p["cle"] for p in fin}
