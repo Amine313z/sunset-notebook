@@ -10,6 +10,7 @@ SITES = {
 }
 JS = r"""(motif) => {
   const re = new RegExp(motif), vus = new Set(), out = [];
+  const vraie = (u) => !!u && /^(https?:)?\/\//.test(u) && !/micstatic\.com|\.(svg|gif)(\?|$)|\/(icons?|landing|sprites?)\/|\/(space|spacer|blank|loading|placeholder|transparent)[_.]/i.test(u);
   const prixDe = (t) => { const m = t.match(/(US\s?\$|\$|€|EUR|USD)\s?([\d]+(?:[.,]\d+)?)(?:\s?[-–~]\s?(?:US\s?\$|\$)?\s?([\d]+(?:[.,]\d+)?))?/i); return m ? { min: parseFloat(m[2].replace(',', '.')), max: m[3] ? parseFloat(m[3].replace(',', '.')) : null, devise: /€|EUR/i.test(m[1]) ? 'EUR' : 'USD' } : null; };
   for (const a of document.querySelectorAll('a[href]')) {
     const h = a.href.split('?')[0].split('#')[0]; if (!re.test(h) || vus.has(h)) continue;
@@ -18,10 +19,12 @@ JS = r"""(motif) => {
       const liens = new Set([...p.querySelectorAll('a[href]')].map(x => x.href.split('?')[0].split('#')[0]).filter(x => re.test(x)));
       if (liens.size > 1) break; carte = p;
     }
-    const im = carte.querySelector('img'); const txt = (carte.innerText || '').replace(/\s+\n/g, '\n');
+    // 30/12/2026 : la vraie photo seulement (jamais l'image vide d'attente ni une icône de badge).
+    const adresses = (i) => [i.currentSrc, i.src, i.dataset.src, i.dataset.original, i.getAttribute('data-original'), i.dataset.lazySrc].filter(vraie);
+    const im = [...carte.querySelectorAll('img')].find((i) => adresses(i).length) || null; const txt = (carte.innerText || '').replace(/\s+\n/g, '\n');
     const lignes = txt.split('\n').map(s => s.trim()).filter(Boolean);
     const titre = (a.title || (im && im.alt) || lignes.sort((x, y) => y.length - x.length)[0] || '').trim();
-    const src = im ? (im.currentSrc || im.src || im.dataset.src || im.getAttribute('data-original') || '') : '';
+    const src = im ? adresses(im)[0] : '';
     const moq = (txt.match(/(\d[\d,]*)\s*(pieces?|pcs|piece|sets?|units?)\s*\(?\s*(moq|min\.? ?order)/i) || txt.match(/min\.? ?order[^\d]{0,12}(\d[\d,]*)/i) || [])[1];
     vus.add(h); out.push({ id: h, lien: h, titre: titre.slice(0, 160), image: src.startsWith('//') ? 'https:' + src : src, prix: prixDe(txt), minCommande: moq ? parseInt(moq.replace(/,/g, '')) : null });
   }
