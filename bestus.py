@@ -278,6 +278,13 @@ def creative(a):
             "lien": a.get("lien"), "lienMeta": a.get("lienMeta"), "id": a.get("id"), "videoUrl": a.get("videoUrl")}
 
 
+def vues(l):
+    """Pubs à montrer : moins de 3 mois, avec image. Même page Meta déjà lue, aucune requête de plus."""
+    r = [x for x in l if x.get("image") and x.get("jours") is not None and x["jours"] <= 90]
+    r.sort(key=lambda a: (a["jours"] < 30, not a.get("videoUrl"), -a["jours"]))
+    return [{**creative(x), "pageId": x.get("pageId")} for x in r][:60]
+
+
 def garder_pubs(liste, nouvelle):
     """Jusqu'à 6 pubs différentes (une par visuel), les plus anciennes d'abord."""
     if not nouvelle.get("image") or any(x["lienMeta"] == nouvelle.get("lienMeta") for x in liste): return liste
@@ -423,7 +430,7 @@ async def annuaire(liste):
         if not (brut or repondu) or ETAT["bloque"]: r["nbPubs"] = -1 if not l else r["nbPubs"]
         # 16/12/2026 : vrai comptage (toutes ses pubs, tous pays) : le serveur le garde tel quel, même s'il baisse.
         else: r["exact"] = True
-        if l: r["pubs"] = [creative(x) for x in l if x.get("image")][:6]
+        if l: r["pubs"], r["vues"] = [creative(x) for x in l if x.get("image")][:6], vues(l)
         if l: r["produit"] = {"titre": titre_pub(l[0]), "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
         out.append(r)
     await asyncio.gather(*(une(b) for b in liste))
