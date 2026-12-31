@@ -71,7 +71,7 @@ def propre(a):
     site = urlparse(lien).hostname.removeprefix("www.") if lien and lien.startswith("http") and urlparse(lien).hostname else None
     debut = a.get("start_date")
     vid = ((s.get("videos") or [{}])[0] or {}) if s.get("videos") else carte
-    return {"id": a["ad_archive_id"], "page": a.get("page_name") or s.get("page_name"),
+    return {"id": a["ad_archive_id"], "pageId": str(a.get("page_id") or s.get("page_id") or "") or None, "page": a.get("page_name") or s.get("page_name"),
             "debut": time.strftime("%Y-%m-%d", time.gmtime(debut)) if debut else None,
             "jours": round((time.time() - debut) / 86400) if debut else None, "versions": a.get("collation_count") or 1,
             "texte": ((s.get("body") or {}).get("text") or carte.get("body") or "")[:600],
@@ -82,6 +82,13 @@ def propre(a):
 
 def creative(a):
     return {k: a.get(k) for k in ("image", "video", "texte", "titre", "jours", "debut", "versions", "bouton", "lien", "lienMeta", "id", "videoUrl")}
+
+
+def vues(l):
+    """Pubs à montrer : moins de 3 mois, avec image. Même page Meta déjà lue, aucune requête de plus."""
+    r = [x for x in l if x.get("image") and x.get("jours") is not None and x["jours"] <= 90]
+    r.sort(key=lambda a: (a["jours"] < 30, not a.get("videoUrl"), -a["jours"]))
+    return [{**creative(x), "pageId": x.get("pageId")} for x in r][:60]
 
 
 def titre_pub(a):
@@ -133,6 +140,7 @@ def resultat(b, l, lues):
          "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": lues, "exact": True}
     if l:
         r["pubs"] = [creative(x) for x in l if x.get("image")][:6]
+        r["vues"] = vues(l)
         r["produit"] = {"titre": titre_pub(l[0]), "image": l[0]["image"], "url": l[0]["lien"], "lienMeta": l[0]["lienMeta"]}
     return r
 
