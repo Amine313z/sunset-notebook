@@ -32,6 +32,8 @@ def log(*a): print(time.strftime("%H:%M:%S"), ROBOT, *a, flush=True)
 
 # 18/12/2026 : Meta écrit lui-même le nombre de résultats dans la page. « 0 résultat » = vraie réponse (boutique sans pub), pas un blocage.
 ZERO = re.compile(r'"search_results_connection":\{"count":0[,}]')
+# 02/01/2027 : la même page donne aussi le vrai total de pubs actives (avant, on s'arrêtait aux 30 premières). Aucune requête de plus, même rythme, mêmes pauses.
+TOTAL = re.compile(r'"search_results_connection":\{"count":(\d{1,6})[,}]')
 
 
 class Blocage(Exception):
@@ -100,9 +102,9 @@ def titre_pub(a):
 
 
 async def lire(nav, url):
-    """Renvoie (données présentes ?, pubs). Lève Blocage sur une réponse 429 ou une page de connexion / de contrôle."""
+    """Renvoie (données présentes ?, pubs, total écrit par Meta). Lève Blocage sur une réponse 429 ou une page de connexion / de contrôle."""
     ctx = await nav.new_context(locale="fr-FR", user_agent=UA, viewport={"width": 1400, "height": 1600})
-    pubs, ok = {}, False
+    pubs, ok, total = {}, False, None
     try:
         page = await ctx.new_page()
         await page.route(re.compile(r".*\.(png|jpg|jpeg|gif|webp|mp4|woff2?)(\?.*)?$"), lambda r: r.abort())
@@ -118,26 +120,31 @@ async def lire(nav, url):
         if CONNEXION.search(page.url): raise Blocage("page de connexion ou de contrôle")
         ok = '"collated_results"' in html or bool(ZERO.search(html))
         extraire(html, pubs)
+        m = TOTAL.search(html)
+        if m: total = int(m.group(1))
     except Blocage:
         raise
     except Exception as e:
         log("erreur page", type(e).__name__, str(e)[:120])
     finally:
         await ctx.close()
-    return ok, pubs
+    return ok, pubs, total
 
 
 async def verifier(nav, b):
     hote = urlparse(b["origine"]).hostname.removeprefix("www.")
-    ok, brut = await lire(nav, f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered")
+    ok, brut, total = await lire(nav, f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q={quote(hote)}&media_type=all&search_type=keyword_unordered")
     l = [p for p in (propre(x) for x in brut.values()) if ((p["site"] or "").removeprefix("www.") == hote or (p["site"] or "").endswith("." + hote)) and not HORS.search(p["site"] or "")]
     l.sort(key=lambda a: -(a["jours"] or 0))
-    return ok, l, len(brut)
+    # Le total compte les pubs qui citent l'adresse : gardé seulement si presque toutes celles qu'on a lues mènent bien à cette boutique.
+    if total is not None and (total < len(l) or (brut and len(l) < 0.9 * len(brut))): total = None
+    return ok, l, len(brut), total
 
 
-def resultat(b, l, lues):
+def resultat(b, l, lues, total=None):
     r = {"origine": b["origine"], "niche": b["niche"], "pays": b.get("pays") or "", "page": l[0]["page"] if l else None,
          "jours": (l[0]["jours"] or 0) if l else 0, "nbPubs": len(l), "lues": lues, "exact": True}
+    if total is not None: r["total"] = total
     if l:
         r["pubs"] = [creative(x) for x in l if x.get("image")][:6]
         r["vues"] = vues(l)
@@ -186,7 +193,7 @@ async def main():
                 for origine, bs in par_hote.items():
                     if time.time() - t0 > DUREE: break
                     try:
-                        ok, l, lues = await verifier(nav, bs[0])
+                        ok, l, lues, total = await verifier(nav, bs[0])
                     except Blocage as e:
                         log("blocage Meta :", e, ": arrêt immédiat")
                         await envoyer(c, lot); lot = []
@@ -195,10 +202,10 @@ async def main():
                     if ok:
                         vides = 0
                         avec, sans = avec + (1 if l else 0), sans + (0 if l else 1)
-                        lot += [resultat(b, l, lues) for b in bs]
+                        lot += [resultat(b, l, lues, total) for b in bs]
                     else:
                         vides += 1   # on ne sait pas : rien n'est envoyé (jamais notée « sans pub »)
-                    log(f"{urlparse(origine).hostname:40} {bs[0]['niche']:16} pubs {len(l) if ok else '?':>3}  plus vieille {(l[0]['jours'] or 0) if l else 0:>3} j")
+                    log(f"{urlparse(origine).hostname:40} {bs[0]['niche']:16} pubs {len(l) if ok else '?':>3}  total {'-' if total is None else total:>5}  plus vieille {(l[0]['jours'] or 0) if l else 0:>3} j")
                     if vides >= 3:
                         log("Meta ne renvoie plus de données (3 pages de suite) : arrêt immédiat")
                         await envoyer(c, lot); lot = []
