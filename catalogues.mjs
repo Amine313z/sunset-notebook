@@ -67,8 +67,8 @@ while (Date.now() - DEBUT < DUREE) {
     const meta = await lire(`${origine}/meta.json`);
     if (meta.status === 429) { freine = true; break; }
     let produits = null, ventes = null;
-    // Nombre de produits donné par la boutique : hors de 1 à 199 (26/12/2026, avant 10 à 199), inutile d'ouvrir son catalogue (une lecture de moins).
-    const nb = Number(meta.data?.published_products_count) || 0, horsTaille = meta.status === 200 && !!meta.data?.myshopify_domain && nb > 0 && nb > 200;
+    // Nombre de produits donné par la boutique : hors de 1 à 500 (02/01/2027, avant 199), inutile d'ouvrir son catalogue (une lecture de moins).
+    const nb = Number(meta.data?.published_products_count) || 0, horsTaille = meta.status === 200 && !!meta.data?.myshopify_domain && nb > 0 && nb > 500;
     if (meta.status === 200 && meta.data?.myshopify_domain && !horsTaille) {
       await pause(ECART);
       produits = await lire(`${origine}/products.json?limit=250${/^[A-Z]{3}$/.test(meta.data.currency || '') ? '&currency=' + meta.data.currency : ''}`);
