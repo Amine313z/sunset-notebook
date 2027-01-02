@@ -1,0 +1,20 @@
+name: boutiques
+# 02/01/2027 : lit les grandes boutiques de la base, une par une, lentement. Laisse toujours la place au lecteur de catalogues.
+on:
+  schedule: [{ cron: '37 * * * *' }]
+  workflow_dispatch:
+permissions: { contents: read, actions: read }
+concurrency: { group: boutiques, cancel-in-progress: false }
+jobs:
+  lire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node boutiques.mjs
+        env:
+          SERVEUR_URL: ${{ secrets.SERVEUR_URL }}
+          SERVEUR_CLE: ${{ secrets.SERVEUR_CLE }}
+          GH_TOKEN: ${{ github.token }}
